@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <OpenDRIVE>
   <header revMajor="1" revMinor="4" name="FlatAsphalt" version="1.00"
-          north="105.9000" south="-94.1000" east="99.2000" west="-100.8000">
+          north="155.9000" south="-144.1000" east="299.2000" west="-300.8000">
     <geoReference>+proj=tmerc +lat_0=41.500588 +lon_0=2.111878 +k=1 +x_0=0 +y_0=0 +units=m</geoReference>
   </header>
-  <road name="FlatAsphalt reference straight" length="176.0000" id="1" junction="-1">
+  <road name="FlatAsphalt reference straight" length="576.0000" id="1" junction="-1">
     <planView>
-      <geometry s="0" x="-88.8000" y="5.9000" hdg="0" length="176.0000">
+      <geometry s="0" x="-288.8000" y="5.9000" hdg="0" length="576.0000">
         <line/>
       </geometry>
     </planView>
