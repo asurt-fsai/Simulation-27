@@ -71,10 +71,12 @@ Tool keys include `track`, `weather`, `trackdraw`, `manager`, `map-packs`, `ros-
 
 - Edit a tool under `tools/` or in `Simulation/CARLA/Launchers/`. Reopen the tool to load the edits.
 - In **Module Settings**, select a module and click **Open selected source**. After editing, click
-  **Build**. The supervisor switches that module and restarts any active
+  **Build** to compile from that folder. The supervisor switches that module and restarts any active
   dependent modules. Select **Use bundled build** to switch back.
 - Choose **Add module** or **Update module**, then choose **Manually** or **GitHub link**. Manual registration accepts an already-built executable under `install/<package>/lib/<package>/` and its `install/local_setup.bash`. Manual updates let you edit the ID, name, group, topics, dependencies, and launch arguments.
-- A GitHub import fetches and builds ROS packages with colcon under **Modules → GitHub**. It uses your configured Git credentials or an existing GitHub CLI session. Review the autofilled fields and choose **Save** to select the local build. Updates compare the Git revisions and preserve the working build if the new one fails. Packages with extra build dependencies require those dependencies on the host.
+- A GitHub import fetches the revision and its submodules, installs dependencies declared in `package.xml` with rosdep, and builds ROS 2 Humble packages with colcon under **Modules → GitHub**. If system packages need administrator access, the importer opens a terminal for the password prompt. A repository or package can also supply a `requirements.txt` for Python dependencies installed alongside that build.
+- For extra setup, a repository or package can include `asurt-module.json` with a `"prepare"` path to a shell script relative to that folder. The importer runs the script before colcon and sets `ASURT_MODULE_BUILD_DIR` to a directory reserved for that build. The metadata can also set `"requirements"` to use a different requirements file. Importable packages install at least one executable under `lib/<package>`.
+- Imports use your configured Git credentials or an existing GitHub CLI session. Review the autofilled fields and choose **Save** to select the local build. Updates compare the Git revisions, keep your module settings, and preserve the working build if the new one fails.
 - For a controller that publishes `ackermann_msgs/msg/AckermannDriveStamped`, set its **Controller command topic**. System Manager remaps it to `/drive` and keeps one configured drive controller active at a time. Use `/drive` if the node already publishes there.
 - **Sim Settings** contains the FakeMAP and FakeSLAM position-noise controls and the autonomous planner selector. **Remove module** removes the entry from System Manager.
 

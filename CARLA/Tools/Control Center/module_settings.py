@@ -7,6 +7,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import tempfile
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -206,7 +207,8 @@ class ModuleSettings:
 
     def update_actions(self):
         stock = self.stock(self.selected)
-        buildable = bool(self.pending_github or (stock and (module_control.ROOT / "bin/dev-build").is_file()))
+        configured = self.sources.get(self.selected, {}).get("binary")
+        buildable = bool(self.pending_github or ((stock or configured) and (module_control.ROOT / "bin/dev-build").is_file()))
         enabled = {
             "Add module": True, "Update module": bool(self.selected), "Save": self.editable,
             "Use bundled build": bool(stock), "Remove module": bool(self.selected), "Build": buildable,
@@ -295,6 +297,11 @@ class ModuleSettings:
             values["bundled_id"] = stock.name
         if self.pending_github and values["binary"]:
             values["github"] = self.pending_github
+        previous_settings = self.sources.get(previous, {})
+        if values["binary"] == previous_settings.get("binary"):
+            for field in ("source", "standalone"):
+                if field in previous_settings:
+                    values[field] = previous_settings[field]
         sources = self.sources.copy()
         rename = (previous, name) if previous and previous != name else None
         if rename:
@@ -343,12 +350,16 @@ class ModuleSettings:
             repo = Path(git["source"])
             package = Path(git.get("package_source", repo))
             return package if package.is_dir() else repo
+        if settings.get("source"):
+            folder = Path(settings["source"])
+            if folder.is_dir():
+                return folder
         stock = self.stock(name)
         executable = Path(settings.get("binary") or (stock.binary if stock else ""))
         if executable.is_absolute():
             resolved = executable.resolve()
             for folder in resolved.parents:
-                if (folder / "package.xml").is_file() or (folder / ".git").exists():
+                if (folder / "package.xml").is_file():
                     return folder
             parts = executable.parts
             if len(parts) > 3 and parts[-3] == "lib":
@@ -373,8 +384,11 @@ class ModuleSettings:
                     return folder
             except ValueError:
                 pass
-        if executable.is_absolute() and executable.parent.is_dir():
-            return executable.parent
+        if executable.is_absolute():
+            if repo := next((parent for parent in executable.resolve().parents if (parent / ".git").exists()), None):
+                return repo
+            if executable.parent.is_dir():
+                return executable.parent
         raise ValueError("No source folder found for the selected module.")
 
     def open_source(self):
@@ -406,7 +420,7 @@ class ModuleSettings:
         log_dir.mkdir(parents=True, exist_ok=True)
         log = log_dir / f"build-{time.time_ns()}.log"
         self.background(
-            "Building GitHub module…", log,
+            "Fetching source, checking dependencies and building…", log,
             lambda: github_modules.import_module(module_control.ROOT, self.workspace, value, log, previous,
                                                  rebuild=rebuild),
             lambda result: self.review_github(name, result, log, rebuild=rebuild),
@@ -459,7 +473,9 @@ class ModuleSettings:
         panel = ttk.Frame(dialog, padding=12)
         panel.pack(fill="both", expand=True)
         choice = ttk.Combobox(panel, values=list(executables), state="readonly", width=55)
-        choice.current(0)
+        preferred = next((key for key in executables if key.split("/", 1)[1] == key.split("/", 1)[0] + "_node"),
+                         next(iter(executables)))
+        choice.set(preferred)
         choice.pack(fill="x")
         selection = None
 
@@ -480,13 +496,18 @@ class ModuleSettings:
             git = self.pending_github.copy()
             self.build_github(self.selected, git["link"], git, rebuild=True)
             return
-        if not stock:
+        try:
+            folder = self.source_folder()
+            manifest = folder / "package.xml"
+            if not manifest.is_file() and stock and stock.name == "planning_goal_pose":
+                self.build_goal_pose(folder / "classical_goal.py")
+                return
+            package = ET.parse(manifest).findtext("name", "").strip()
+            if not package:
+                raise ValueError(f"No ROS package name was found in {manifest}.")
+        except (OSError, ValueError, ET.ParseError, SyntaxError) as error:
+            messagebox.showerror("Module build", str(error), parent=self.window)
             return
-        executable = Path(stock.binary)
-        if len(executable.parts) < 4 or executable.parts[-3] != "lib":
-            self.status.set("This bundled entry runs directly from its source file.")
-            return
-        package = executable.parent.name
         root = module_control.ROOT
         log = self.workspace / "build" / package / "build-output.log"
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -499,7 +520,7 @@ class ModuleSettings:
 
         def work():
             with log.open("w", encoding="utf-8") as output:
-                github_modules.run_command([*command, package, name], output,
+                github_modules.run_command([*command, "--source", str(folder), package, name], output,
                     env=dict(os.environ, ASURT_ROOT=str(root), ASURT_WORKSPACE=str(self.workspace)))
 
         def complete(_result):
@@ -508,6 +529,21 @@ class ModuleSettings:
             self.status.set(f"Using the local build for {name}.")
 
         self.background(f"Building {package}…", log, work, complete)
+
+    def build_goal_pose(self, source):
+        compile(source.read_bytes(), str(source), "exec")
+        name = self.selected
+        builds = self.workspace / "build" / name
+        builds.mkdir(parents=True, exist_ok=True)
+        binary = Path(tempfile.mkdtemp(prefix="build-", dir=builds)) / "classical_goal"
+        shutil.copyfile(source, binary)
+        binary.chmod(0o755)
+        current = self.sources.get(name, {})
+        settings = dict(current, binary=str(binary), source=str(source.parent), standalone=True,
+                        revision=time.time_ns(), setup="", arguments=current.get("arguments") or
+                        ["--ros-args", "-p", "use_sim_time:=true"])
+        settings.pop("hidden", None)
+        self.commit(dict(self.sources, **{name: settings}), name)
 
     def background(self, status, log, work, complete):
         if self.busy:

@@ -178,10 +178,11 @@ def definitions(sources=None, *, validate=False):
             raise ValueError("Modules need a name, a group, and an absolute ROS topic when specified.")
         if not topic and not drive_topic:
             raise ValueError("Enter the module's ROS topic or its controller command output.")
-        arguments = settings.get("arguments", []) if edited or settings.get("github") else []
+        standalone = settings.get("github") or settings.get("standalone")
+        arguments = settings.get("arguments", []) if edited or standalone else []
         if not isinstance(arguments, list) or not all(isinstance(arg, str) for arg in arguments):
             raise ValueError("Module arguments must be a list of strings.")
-        script = base.script if base and not settings.get("github") else None
+        script = base.script if base and not standalone else None
         modules[name] = Module(name, binary, script, topic, ",".join(depends) or "-",
                                group, label, base.default_enabled if base else False,
                                setup, bool(override), tuple(arguments), settings.get("revision", 0),
@@ -299,14 +300,17 @@ def save_module_sources(sources, *, expected=None, rename=None):
             Path(temporary).unlink(missing_ok=True)
 
 
-def select_developer_build(name, install):
+def select_developer_build(name, install, *, package=None, source=""):
     existing = module_sources()
     stock_id = existing.get(name, {}).get("bundled_id", name)
     bundled = next((module for module in shipped_modules(include_retired=True)
                     if module.name == stock_id and (not module.retired or existing.get(name, {}).get("binary"))), None)
-    if bundled is None:
-        raise ValueError(f"Unknown bundled module: {name}")
-    package, executable = Path(bundled.binary).parts[-2:]
+    settings = existing.get(name, {})
+    binary = settings.get("binary") or (bundled.binary if bundled else None)
+    if not binary:
+        raise ValueError(f"Unknown module: {name}")
+    parent, executable = Path(binary).parts[-2:]
+    package = package or parent
     sources = existing.copy()
     sources[name] = dict(existing.get(name, {}), **{
         "binary": str(install / package / "lib" / package / executable),
@@ -314,6 +318,9 @@ def select_developer_build(name, install):
         "revision": time.time_ns(),
     })
     sources[name].pop("hidden", None)
+    sources[name].pop("standalone", None)
+    if source:
+        sources[name]["source"] = source
     save_module_sources(sources, expected=existing)
 
 
