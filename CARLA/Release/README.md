@@ -37,7 +37,7 @@ On native Ubuntu, the installer and launcher check for a working dedicated Vulka
 
 ## Edit a module or tool
 
-Open the **ASURT Workspace** desktop shortcut or **System Manager → Module Settings → Open workspace**.
+Open the **ASURT Workspace** desktop shortcut. In **System Manager → Module Settings**, use **Open selected source** to open a module's workspace folder.
 On Windows the shortcut is inside the **ASURT CARLA** desktop and Start menu folder. The path is
 `~/.local/share/asurt/workspace` in Ubuntu or WSL. Use an editor running in Ubuntu or connected to
 WSL when building a ROS package.
@@ -71,16 +71,14 @@ Tool keys include `track`, `weather`, `trackdraw`, `manager`, `map-packs`, `ros-
 
 - Edit a tool under `tools/` or in `Simulation/CARLA/Launchers/`. Reopen the tool to load the edits.
 - In **Module Settings**, select a module and click **Open selected source**. After editing, click
-  **Build and use workspace source**. The supervisor switches that module and restarts any active
+  **Build** to compile from that folder. The supervisor switches that module and restarts any active
   dependent modules. Select **Use bundled build** to switch back.
-- To use a team's separate colcon workspace, select its executable under
-  `install/<package>/lib/<package>/` and its `install/local_setup.bash`, then click
-  **Save local build**. **Add module** registers a custom executable, ROS topic, and optional
-  dependencies. **Remove module** removes the entry from System Manager.
-- Set up a development machine with
-  `sudo apt install python3-colcon-common-extensions build-essential`. LeGO-LOAM also needs the
-  PCL and Boost development packages. The release supplies the compatible ROS interfaces and
-  GTSAM prefix. Changes to a shared ROS message require rebuilding its dependent modules.
+- Choose **Add module** or **Update module**, then choose **Manually** or **GitHub link**. Manual registration accepts an already-built executable under `install/<package>/lib/<package>/` and its `install/local_setup.bash`. Manual updates let you edit the ID, name, group, topics, dependencies, and launch arguments.
+- A GitHub import fetches the revision and its submodules, installs dependencies declared in `package.xml` with rosdep, and builds ROS 2 Humble packages with colcon under **Modules → GitHub**. If system packages need administrator access, the importer opens a terminal for the password prompt. A repository or package can also supply a `requirements.txt` for Python dependencies installed alongside that build.
+- For extra setup, a repository or package can include `asurt-module.json` with a `"prepare"` path relative to that folder. The importer also looks for `build_solver.sh` or `build_solvers.sh` there and in its `scripts/` and `src/` folders. It runs preparation in a build copy before colcon, so generated files leave the editable checkout clean. Scripts can install libraries under `$ASURT_MODULE_DEPENDENCY_PREFIX` or an `install/` next to the script. The metadata can also set `"requirements"` to use a different requirements file. Importable packages install at least one executable under `lib/<package>`.
+- Imports use your configured Git credentials or an existing GitHub CLI session. Review the autofilled fields and choose **Save** to select the local build. Updates compare the Git revisions, keep your module settings, and preserve the working build if the new one fails.
+- For a controller that publishes `ackermann_msgs/msg/AckermannDriveStamped`, set its **Controller command topic**. System Manager remaps it to `/drive` and keeps one configured drive controller active at a time. Use `/drive` if the node already publishes there.
+- **Sim Settings** contains the FakeMAP and FakeSLAM position-noise controls and the autonomous planner selector. **Remove module** removes the entry from System Manager.
 
 You can also build and select the Classical Planner from Ubuntu:
 

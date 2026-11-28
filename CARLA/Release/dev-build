@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
 set -eo pipefail
-if [[ $# -lt 1 || $# -gt 2 || ! "$1" =~ ^[a-z][a-z0-9_]+$ ]]; then
-    echo 'Usage: asurt dev-build ROS_PACKAGE [MODULE_ID]' >&2
+selected_source=
+if [[ "${1:-}" == --source ]]; then
+    if [[ $# -lt 3 || ! -f "$2/package.xml" ]]; then
+        echo 'Choose a ROS package source folder containing package.xml.' >&2
+        exit 2
+    fi
+    selected_source=$(realpath "$2")
+    shift 2
+fi
+if [[ $# -lt 1 || $# -gt 2 || ! "$1" =~ ^[a-z][a-z0-9_]*$ ]]; then
+    echo 'Usage: asurt dev-build [--source DIRECTORY] ROS_PACKAGE [MODULE_ID]' >&2
     exit 2
 fi
 if ! command -v colcon >/dev/null; then
@@ -31,20 +40,21 @@ base_paths=(
     "$systems/Perception/Workspace/autonomy_integration/vendor"
     "$systems/Common/ROSUnderlays/fs-system-26-test-build/src"
 )
+if [[ -n "$selected_source" ]]; then base_paths=("$selected_source"); fi
 if [[ "$package" == lego_loam_sr ]]; then
     gtsam="$ASURT_ROOT/Simulation/Systems/SLAM/ThirdParty/gtsam-prefix/opt/ros/humble"
     export CMAKE_PREFIX_PATH="$gtsam:${CMAKE_PREFIX_PATH:-}"
 fi
 packages=$(colcon list --base-paths "${base_paths[@]}" --names-only)
 if ! grep -Fxq "$package" <<< "$packages"; then
-    echo "Source for ROS package $package was not found under $systems." >&2
+    echo "Source for ROS package $package was not found under ${selected_source:-$systems}." >&2
     exit 2
 fi
 colcon --log-base "$output/log" build --base-paths "${base_paths[@]}" \
     --packages-select "$package" --symlink-install \
     --build-base "$output/build" --install-base "$output/install"
 if [[ $# == 2 ]]; then
-    python3 - "$2" "$output/install" <<'PY'
+    python3 - "$2" "$output/install" "$package" "$selected_source" <<'PY'
 import os
 from pathlib import Path
 import sys
@@ -52,7 +62,7 @@ import sys
 sys.path.insert(0, str(Path(os.environ["ASURT_ROOT"]) / "tools/RViz"))
 from module_control import select_developer_build
 
-select_developer_build(sys.argv[1], Path(sys.argv[2]))
+select_developer_build(sys.argv[1], Path(sys.argv[2]), package=sys.argv[3], source=sys.argv[4])
 print(f"Selected the rebuilt {sys.argv[1]} in System Manager.")
 PY
     exit

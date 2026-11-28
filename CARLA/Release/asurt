@@ -12,7 +12,11 @@ if [[ ${1:-} == mcp && -z ${HOME:-} ]]; then
 fi
 root="${ASURT_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
 export ASURT_ROOT="$root"
-export ASURT_WORKSPACE="${ASURT_WORKSPACE:-${root%/*}/workspace}"
+data_root="${root%/*}"
+if [[ "${data_root##*/}" == installations ]]; then data_root="${data_root%/*}"; fi
+# A manager opened by an older release can pass its former default to the updater.
+if [[ "${ASURT_WORKSPACE:-}" == "$data_root/installations/workspace" ]]; then unset ASURT_WORKSPACE; fi
+export ASURT_WORKSPACE="${ASURT_WORKSPACE:-$data_root/workspace}"
 export ASURT_STATE_ROOT="${ASURT_STATE_ROOT:-$HOME/.local/share/asurt/state}"
 export ASURT_PORTABLE=1
 export ASURT_PROFILE="$(cat "$root/.asurt-platform")"

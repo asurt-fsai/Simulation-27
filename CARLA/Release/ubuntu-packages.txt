@@ -8,6 +8,12 @@ ros-humble-tf2-geometry-msgs
 ros-humble-tf-transformations
 ros-humble-ackermann-msgs
 ros-humble-rosbag2
+git
+gh
+build-essential
+cmake
+python3-colcon-common-extensions
+python3-rosdep
 python3-setuptools
 python3-pip
 python3-pcl

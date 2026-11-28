@@ -50,6 +50,39 @@ class ReleaseUpdateTest(unittest.TestCase):
             self.assertFalse(cached.exists())
             self.assertTrue(active.is_dir())
 
+    def test_runtime_cleanup_skips_stack_only_updates_independently_for_windows_and_wslg(self):
+        previous, updated = self.root / "previous", self.root / "updated"
+        windows = r"C:\ASURT\runtimes\current"
+        runtime = self.root / "runtimes" / "current"
+        for installation in (previous, updated):
+            active = installation / asurt_update.ASSET_ROOT
+            active.mkdir(parents=True)
+            (active / "asurt-win64-flat.txt").write_text(windows + "\n")
+            (active / "asurt-linux-flat").symlink_to(runtime, target_is_directory=True)
+        cache, asset = self.root / "cache", {"file": "runtime.tar.gz"}
+
+        with patch("asurt_update.prune_superseded_runtimes") as prune:
+            for platform in ("windows", "linux"):
+                asurt_update.prune_replaced_runtime(cache, runtime, asset, previous, updated, platform)
+            prune.assert_not_called()
+
+            wslg = updated / asurt_update.ASSET_ROOT / "asurt-linux-flat"
+            wslg.unlink()
+            wslg.symlink_to(runtime.with_name("replacement"), target_is_directory=True)
+            asurt_update.prune_replaced_runtime(cache, runtime, asset, previous, updated, "windows")
+            prune.assert_not_called()
+            asurt_update.prune_replaced_runtime(cache, runtime, asset, previous, updated, "linux")
+            prune.assert_called_once_with(cache, runtime, asset)
+
+            prune.reset_mock()
+            wslg.unlink()
+            wslg.symlink_to(runtime, target_is_directory=True)
+            (updated / asurt_update.ASSET_ROOT / "asurt-win64-flat.txt").write_text(windows + "-replacement\n")
+            asurt_update.prune_replaced_runtime(cache, runtime, asset, previous, updated, "linux")
+            prune.assert_not_called()
+            asurt_update.prune_replaced_runtime(cache, runtime, asset, previous, updated, "windows")
+            prune.assert_called_once_with(cache, runtime, asset)
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
