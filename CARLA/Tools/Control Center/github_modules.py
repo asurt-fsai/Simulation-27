@@ -164,24 +164,25 @@ def checkout(link, source, log, previous):
     return selected, commit, changes
 
 
-def prepare_mpc_solver(package_dir, build_dir, env, log):
-    source = package_dir / "src"
-    script = source / "build_solver.sh"
-    components = ("blasfeo", "hpipm")
-    if not script.is_file() or not all((source / component / "CMakeLists.txt").is_file() for component in components):
-        return
-    solver = build_dir / "solver"
-    solver.mkdir()
-    shutil.copyfile(script, solver / script.name)
-    for component in components:
-        shutil.copytree(source / component, solver / component, symlinks=True)
-    jobs = min(4, os.cpu_count() or 1)
-    run_command(["bash", str(solver / script.name), "--jobs", str(jobs)], log, env=env, capture=False)
-    prefix = solver / "install"
-    if not all((prefix / "lib" / f"lib{component}.so").is_file() for component in components):
-        raise RuntimeError("The MPC solver build did not install both BLASFEO and HPIPM.")
-    env["MPC_SOLVER_INSTALL"] = str(prefix)
-    env["MPC_SOLVER_BUILD"] = str(solver / "build_solver/blasfeo")
+def prepare_steps(metadata_by_folder):
+    scripts = {}
+    for folder, metadata in metadata_by_folder.items():
+        if "prepare" in metadata:
+            script = child_path(folder, metadata["prepare"])
+            if not script.is_file():
+                raise ValueError(f"The module's preparation script does not exist: {script}")
+        else:
+            # A repository may ship a solver build script with no ASURT metadata.
+            script = next(
+                (directory / name for directory in (folder, folder / "scripts", folder / "src")
+                 for name in ("build_solver.sh", "build_solvers.sh") if (directory / name).is_file()),
+                None,
+            )
+            if script is None:
+                continue
+            script = child_path(folder, script)
+        scripts.setdefault(script, folder)
+    return scripts
 
 
 def install_ros_dependencies(prefix, source, output, env, log):
@@ -258,10 +259,11 @@ def dependency_terminal(command, output, env, log):
         raise RuntimeError("Installing the module's missing ROS dependencies failed or was cancelled.")
 
 
-def workspace_build(root, workspace, source, output, name, log):
+def workspace_build(root, workspace, checkout_source, source, name, log):
     if not shutil.which("colcon"):
         raise RuntimeError("Install the ROS build tools with sudo apt install python3-colcon-common-extensions build-essential.")
-    install = Path(tempfile.mkdtemp(prefix="build-", dir=output)) / "install"
+    build = Path(tempfile.mkdtemp(prefix="build-", dir=checkout_source.parent))
+    install = build / "install"
     launcher = root / "bin/asurt"
     prefix = ["bash", str(launcher), "exec"] if launcher.is_file() else []
     env = dict(os.environ, ASURT_ROOT=str(root), ASURT_WORKSPACE=str(workspace))
@@ -279,13 +281,15 @@ def workspace_build(root, workspace, source, output, name, log):
                 packages[package] = candidate
     if not packages:
         raise ValueError(f"{name} does not contain a ROS package that colcon can build.")
-    python_packages = install.parent / "python"
+    checkout_root = checkout_source.resolve()
+    folders = dict.fromkeys([checkout_root, source, *packages.values()])
+    metadata_by_folder = {folder: module_metadata(folder) for folder in folders}
+    steps = prepare_steps(metadata_by_folder)
+    python_packages = build / "python"
     env["PIP_TARGET"] = str(python_packages)
     # The launcher resets PYTHONPATH before it sources the ROS underlay.
     prefix += ["bash", "-c", 'export PYTHONPATH="$1${PYTHONPATH:+:$PYTHONPATH}"; shift; exec "$@"',
                "asurt-github-module", str(python_packages)]
-    install_ros_dependencies(prefix, source, install.parent, env, log)
-    metadata_by_folder = {folder: module_metadata(folder) for folder in dict.fromkeys([source, *packages.values()])}
     requirements = []
     for folder, metadata in metadata_by_folder.items():
         filename = metadata.get("requirements", "requirements.txt")
@@ -294,20 +298,48 @@ def workspace_build(root, workspace, source, output, name, log):
             requirements.append(requirement)
         elif "requirements" in metadata and not requirement.is_file():
             raise ValueError(f"The module's requirements file does not exist: {requirement}")
+    install_ros_dependencies(prefix, source, build, env, log)
     if requirements:
         args = [arg for requirement in requirements for arg in ("-r", str(requirement))]
         run_command([*prefix, "/usr/bin/python3", "-m", "pip", "install", "--upgrade", *args],
                     log, env=env, cwd=source, capture=False)
-    for folder, metadata in metadata_by_folder.items():
-        if metadata.get("prepare"):
-            script = child_path(folder, metadata["prepare"])
-            env["ASURT_MODULE_BUILD_DIR"] = str(install.parent)
-            run_command([*prefix, "bash", str(script)], log, env=env, cwd=folder, capture=False)
-    if "mpc_controller" in packages:
-        prepare_mpc_solver(packages["mpc_controller"], install.parent, env, log)
-    run_command([*prefix, "colcon", "--log-base", str(install.parent / "log"), "build",
-                 "--base-paths", str(source), "--packages-select", *packages,
-                 "--build-base", str(install.parent / "build"), "--install-base", str(install),
+    build_source = source
+    overlay_paths = {}
+    if steps:
+        # Build in a copy so relative solver outputs work and the editable checkout
+        # stays clean for Git diffs. Keep the whole tree for linked package paths.
+        staged = build / "source"
+        shutil.copytree(checkout_root, staged, symlinks=True)
+        build_source = staged / source.relative_to(checkout_root)
+        dependency_prefix = build / "dependencies"
+        env.update(ASURT_MODULE_BUILD_DIR=str(build), ASURT_MODULE_DEPENDENCY_PREFIX=str(dependency_prefix))
+        dependency_locations = [dependency_prefix]
+        for script, folder in steps.items():
+            staged_script = staged / script.relative_to(checkout_root)
+            log.write(f"Preparing dependencies with {script.relative_to(checkout_root)}\n")
+            log.flush()
+            run_command([*prefix, "bash", str(staged_script)], log, env=env,
+                        cwd=staged / folder.relative_to(checkout_root), capture=False)
+            dependency_locations.append(staged_script.parent / "install")
+        locations = [directory for directory in dict.fromkeys(dependency_locations) if directory.is_dir()]
+        library_dirs = [directory / relative for directory in locations
+                        for relative in ("lib", "lib64", "lib/x86_64-linux-gnu")]
+        paths = {
+            "CMAKE_PREFIX_PATH": locations,
+            "PKG_CONFIG_PATH": [directory / "pkgconfig" for directory in library_dirs] +
+                               [directory / "share/pkgconfig" for directory in locations],
+            "LD_LIBRARY_PATH": library_dirs,
+        }
+        for variable, directories in paths.items():
+            existing = [str(directory) for directory in directories if directory.is_dir()]
+            if existing:
+                env[variable] = os.pathsep.join([*existing, *filter(None, [env.get(variable)])])
+                if variable == "LD_LIBRARY_PATH":
+                    overlay_paths[variable] = existing
+
+    run_command([*prefix, "colcon", "--log-base", str(build / "log"), "build",
+                 "--base-paths", str(build_source), "--packages-select", *packages,
+                 "--build-base", str(build / "build"), "--install-base", str(install),
                  "--event-handlers", "console_direct+", "--cmake-args", "-DBUILD_TESTING=OFF"],
                 log, env=env, capture=False)
     executables = {}
@@ -319,10 +351,14 @@ def workspace_build(root, workspace, source, output, name, log):
         raise ValueError("The build did not install a ROS executable under lib/<package>.")
     setup = install / "local_setup.bash"
     if python_packages.is_dir():
-        overlay = install.parent / "asurt_setup.bash"
-        overlay.write_text(f"source {shlex.quote(str(setup))}\n"
-                           f"export PYTHONPATH={shlex.quote(str(python_packages))}${{PYTHONPATH:+:$PYTHONPATH}}\n",
-                           encoding="utf-8")
+        overlay_paths["PYTHONPATH"] = [str(python_packages)]
+    if overlay_paths:
+        overlay = build / "asurt_setup.bash"
+        lines = [f"source {shlex.quote(str(setup))}\n"]
+        for variable, directories in overlay_paths.items():
+            value = shlex.quote(os.pathsep.join(directories))
+            lines.append(f"export {variable}={value}${{{variable}:+:${variable}}}\n")
+        overlay.write_text("".join(lines), encoding="utf-8")
         setup = overlay
     return setup, executables
 
@@ -339,7 +375,7 @@ def import_module(root, workspace, value, log_path, previous=None, *, rebuild=Fa
         else:
             source = Path(tempfile.mkdtemp(prefix="checkout-", dir=parent)) / "source"
             selected, commit, changes = checkout(link, source, log, previous)
-        setup, executables = workspace_build(root, workspace, selected, source.parent, link.name, log)
+        setup, executables = workspace_build(root, workspace, source, selected, link.name, log)
     return {
         "setup": setup, "executables": executables, "changes": changes,
         "github": {"link": link.page, "source": str(source), "commit": commit,
