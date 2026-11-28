@@ -1,12 +1,12 @@
 {
   "windows": {
     "file": "ASURT-FlatAsphalt-Windows-x64.tar.gz",
-    "sha256": "b45db7b1a4d3c93ac1dd16c5be334af4cbf949dc3b74c975919aba98a5b7a36b",
-    "bytes": 153423515,
+    "sha256": "04d69b8bf0c0ea9c9ad959bb2444e66c37b3749e07911296dce776674bc8123f",
+    "bytes": 153422538,
     "shipping_sha256": "68be23510e1a5c8d942a6058656e3d204ad5f233631492749948132df71150e1",
     "startup_files": {
-      "WindowsNoEditor/CarlaUE4/Content/Carla/Maps/FlatAsphalt.umap": "911162932d05ffda7543cae49a3c4c95f655dbc3de63c7ff8343232ba9597236",
-      "WindowsNoEditor/CarlaUE4/Content/Carla/Maps/FlatAsphalt.uexp": "ecbc4462bc5fb44b63ba553b5b3912de91adfa999aa063bf8b07b75d4128da56",
+      "WindowsNoEditor/CarlaUE4/Content/Carla/Maps/FlatAsphalt.umap": "728e6f279a3eeaf9ab3d72f833b5e2ba8fa89b3d079c1eaba767104d9b255603",
+      "WindowsNoEditor/CarlaUE4/Content/Carla/Maps/FlatAsphalt.uexp": "cab608e47818bb6b9740a9d6a9dc0122c08b7f16ea044a73607f99fa788f4196",
       "WindowsNoEditor/CarlaUE4/Content/Carla/Maps/OpenDrive/FlatAsphalt.xodr": "ed039c2170b4f028594a92e26649eef337e7e423cb167d8d84ec6eb1394ac593",
       "WindowsNoEditor/CarlaUE4/Content/Carla/Maps/M_FlatAsphalt.uasset": "7769c52c3014218e9295ae4b994756303c3801a18f753f5ad1df358306548ba4",
       "WindowsNoEditor/CarlaUE4/Content/Carla/Maps/M_FlatAsphalt.uexp": "9658f20cdd0f59dd835802f5b9d771f7955385cac09eff4aced6e9b2c848203e",
@@ -20,16 +20,16 @@
       "WindowsNoEditor/CarlaUE4/Content/Carla/Blueprints/Vehicles/fs-ai/rear_fsai_wheel.uasset": "1655c4e662d2f54c82e7e158d6715bffe1bcedf6183ba876bae6941964c2ad20",
       "WindowsNoEditor/CarlaUE4/Content/Carla/Blueprints/Vehicles/fs-ai/rear_fsai_wheel.uexp": "88f52aac1df152ed544fb78df487b7b43984b65e73a6be2c38a23d619321086b"
     },
-    "tag": "v0.1.52-flat"
+    "tag": "v0.1.53-flat"
   },
   "linux": {
     "file": "ASURT-FlatAsphalt-Ubuntu-22.04-x64.tar.gz",
-    "sha256": "b4509e87587ae318f97f4903c19c8abcb42d38e943c72435c4a29d084ebf15f2",
-    "bytes": 163009813,
+    "sha256": "ae4a86647e2721e524bf176f4f438e3f45ce3afc39058d0aa736efe3eaddc6c7",
+    "bytes": 163008178,
     "shipping_sha256": "55945001eb3cec7f2281b966d42ef364f4580c9c9b243ad8f2bc687e0ffc8b9a",
     "startup_files": {
-      "CarlaUE4/Content/Carla/Maps/FlatAsphalt.umap": "911162932d05ffda7543cae49a3c4c95f655dbc3de63c7ff8343232ba9597236",
-      "CarlaUE4/Content/Carla/Maps/FlatAsphalt.uexp": "ecbc4462bc5fb44b63ba553b5b3912de91adfa999aa063bf8b07b75d4128da56",
+      "CarlaUE4/Content/Carla/Maps/FlatAsphalt.umap": "728e6f279a3eeaf9ab3d72f833b5e2ba8fa89b3d079c1eaba767104d9b255603",
+      "CarlaUE4/Content/Carla/Maps/FlatAsphalt.uexp": "cab608e47818bb6b9740a9d6a9dc0122c08b7f16ea044a73607f99fa788f4196",
       "CarlaUE4/Content/Carla/Maps/OpenDrive/FlatAsphalt.xodr": "ed039c2170b4f028594a92e26649eef337e7e423cb167d8d84ec6eb1394ac593",
       "CarlaUE4/Content/Carla/Maps/M_FlatAsphalt.uasset": "591f302b9d6d567fac258297b151808955264546445907e63fb0801bb6720a5d",
       "CarlaUE4/Content/Carla/Maps/M_FlatAsphalt.uexp": "99e32b47251e7fdba3983a6af541fe9f7db401f5d05773d97fbdbacd02a44f4b",
@@ -43,6 +43,6 @@
       "CarlaUE4/Content/Carla/Blueprints/Vehicles/fs-ai/rear_fsai_wheel.uasset": "1655c4e662d2f54c82e7e158d6715bffe1bcedf6183ba876bae6941964c2ad20",
       "CarlaUE4/Content/Carla/Blueprints/Vehicles/fs-ai/rear_fsai_wheel.uexp": "88f52aac1df152ed544fb78df487b7b43984b65e73a6be2c38a23d619321086b"
     },
-    "tag": "v0.1.52-flat"
+    "tag": "v0.1.53-flat"
   }
 }

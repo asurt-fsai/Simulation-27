@@ -15,7 +15,8 @@ if not unreal.EditorLoadingAndSavingUtils.load_map(MAP):
     raise RuntimeError(f"Could not load {MAP}")
 
 cubes = []
-for actor in unreal.EditorLevelLibrary.get_all_level_actors():
+actors = unreal.EditorLevelLibrary.get_all_level_actors()
+for actor in actors:
     if not isinstance(actor, unreal.StaticMeshActor):
         continue
     component = actor.get_editor_property("static_mesh_component")
@@ -73,6 +74,11 @@ for (axis, side), wall in walls.items():
 extent = ground.get_actor_bounds(False)[1]
 if abs(2.0 * extent.x - width) > 0.1 or abs(2.0 * extent.y - depth) > 0.1:
     raise RuntimeError("The resized asphalt geometry does not match the launcher dimensions.")
+# The session launcher spawns the only vehicle after configuring the world.
+for actor in actors:
+    if isinstance(actor, unreal.WheeledVehicle):
+        if not unreal.EditorLevelLibrary.destroy_actor(actor):
+            raise RuntimeError(f"Could not remove preplaced vehicle {actor.get_actor_label()}")
 if not unreal.EditorLevelLibrary.save_current_level():
     raise RuntimeError(f"Could not save {MAP}")
 unreal.log(f"ASURT_FLAT_ASPHALT_SAVED {2.0 * extent.x / 100.0} m x {2.0 * extent.y / 100.0} m")
