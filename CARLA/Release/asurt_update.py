@@ -641,7 +641,10 @@ def prune_superseded_runtimes(cache, current, asset):
             continue
         old = current.with_name(checksum)
         try:
-            if not archive.is_file() or digest(archive) != checksum:
+            if not archive.is_file():
+                continue
+            print(f"Checking superseded {asset['file']} ({checksum[:12]}) for safe removal…", flush=True)
+            if digest(archive) != checksum:
                 continue
             if os.path.lexists(old):
                 if old.is_symlink() or not old.is_dir() or not matches_runtime_archive(old, archive):
@@ -652,6 +655,23 @@ def prune_superseded_runtimes(cache, current, asset):
             print(f"Removed superseded {asset['file']} ({checksum[:12]}).", flush=True)
         except (OSError, ValueError, tarfile.TarError) as error:
             print(f"Could not remove a superseded CARLA runtime: {error}", file=sys.stderr)
+
+
+def prune_replaced_runtime(cache, runtime, asset, previous, installation, platform):
+    """Skip the runtime scan when the update keeps the same installed copy."""
+    if previous:
+        old = previous / ASSET_ROOT
+        new = installation / ASSET_ROOT
+        try:
+            if platform == "windows":
+                marker = "asurt-win64-flat.txt"
+                if (old / marker).read_text().strip() == (new / marker).read_text().strip():
+                    return
+            elif (old / "asurt-linux-flat").readlink() == (new / "asurt-linux-flat").readlink():
+                return
+        except OSError:
+            pass
+    prune_superseded_runtimes(cache, runtime, asset)
 
 
 def verify_installation(candidate, settings, cuda_root):
@@ -1017,9 +1037,9 @@ def main():
                 raise RuntimeError(f"Base and tools installed. The requested map packs could not be installed: {error}") from error
             print(f"Base and tools installed. Silverstone or another optional map could not be installed: {error}\n"
                   "Rerun the installer with --maps all (Windows: -Maps all) to retry.", file=sys.stderr)
-        prune_superseded_runtimes(cache, runtime, runtime_asset)
+        prune_replaced_runtime(cache, runtime, runtime_asset, previous, installation, args.platform)
         if wsl_runtime:
-            prune_superseded_runtimes(cache, wsl_runtime, wsl_asset)
+            prune_replaced_runtime(cache, wsl_runtime, wsl_asset, previous, installation, "linux")
         if args.platform == "linux" and not args.no_shortcuts:
             linux_shortcuts(root)
     print(f"ASURT is ready at {root}.")
