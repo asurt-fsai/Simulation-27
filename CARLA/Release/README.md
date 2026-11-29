@@ -104,6 +104,8 @@ bash Install-ASURT.sh --standalone --maps all
 ~/.local/share/asurt-carla/asurt-carla
 ```
 
+Open **ASURT CARLA (Standalone)** from the desktop or application menu. Use `--no-shortcuts` to skip both shortcuts.
+
 Pass Unreal command-line options to `asurt-carla`, for example `-RenderOffScreen` or `-carla-rpc-port=2100`. The default map is Flat Asphalt. A compatible CARLA API client can select an installed map pack. Standalone mode leaves ROS, System Manager, and the Python client environment to your own setup. Run the same installer again to update.
 
 ## Publish and update

@@ -898,7 +898,38 @@ def install_standalone(args, root, manifest):
     temporary.chmod(0o755)
     temporary.replace(launcher)
     activate(runtime, current)
+    if not args.no_shortcuts:
+        standalone_shortcuts(launcher)
     print(f"ASURT CARLA {manifest['tag']} is ready. Run {launcher}")
+
+
+def standalone_shortcuts(launcher):
+    home = Path.home()
+    data_home = Path(os.environ.get("XDG_DATA_HOME", ""))
+    applications = (data_home if data_home.is_absolute() else home / ".local/share") / "applications"
+    desktop = home / "Desktop"
+    try:
+        configured = Path(subprocess.check_output(["xdg-user-dir", "DESKTOP"], text=True, timeout=5).strip())
+        if configured.is_absolute() and configured != home:
+            desktop = configured
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    # Escape both the desktop entry value and the quoted Exec argument.
+    command = re.sub(r'(["`$\\])', r'\\\1', str(launcher)).replace("\\", "\\\\").replace("%", "%%")
+    entry = ("[Desktop Entry]\nType=Application\nName=ASURT CARLA (Standalone)\n"
+             f'Exec="{command}"\nIcon=applications-games\nTerminal=false\nCategories=Game;Simulation;\n')
+    for folder in (applications, desktop):
+        folder.mkdir(parents=True, exist_ok=True)
+        shortcut = folder / "asurt-carla-standalone.desktop"
+        shortcut.write_text(entry, encoding="utf-8")
+        shortcut.chmod(0o755)
+    if gio := shutil.which("gio"):
+        try:
+            subprocess.run([gio, "set", str(desktop / "asurt-carla-standalone.desktop"), "metadata::trusted", "true"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
 
 def linux_shortcuts(root):

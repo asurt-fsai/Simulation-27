@@ -4,6 +4,7 @@ import hashlib
 from contextlib import redirect_stdout
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -39,12 +40,32 @@ class ReleaseUpdateTest(unittest.TestCase):
                                   "shipping_sha256": asurt_update.digest(shipping)}},
         }
         options = SimpleNamespace(manifest=str(self.root / "asurt-release.json"), tag=manifest["tag"],
-                                  github_cli=False, maps="none")
+                                  github_cli=False, maps="none", no_shortcuts=True)
         standalone = self.root / "standalone"
-        install_standalone(options, standalone, manifest)
+        with patch("asurt_update.standalone_shortcuts") as shortcuts:
+            install_standalone(options, standalone, manifest)
+            shortcuts.assert_not_called()
         result = subprocess.check_output(["bash", standalone / "asurt-carla", "-nullrhi"], text=True)
         self.assertEqual(result.splitlines(), ["-quality-level=Low", "-vulkan", "-nullrhi"])
         self.assertFalse((standalone / "stacks").exists())
+
+    def test_standalone_shortcuts_use_stable_launcher_and_configured_desktop(self):
+        home = self.root / "home"
+        data = home / "data"
+        desktop = home / "My Desktop"
+        launcher = home / "CARLA workspace" / "asurt-carla"
+        filename = "asurt-carla-standalone.desktop"
+        with patch("asurt_update.Path.home", return_value=home), \
+             patch.dict(os.environ, XDG_DATA_HOME=str(data)), \
+             patch("asurt_update.subprocess.check_output", return_value=f"{desktop}\n"), \
+             patch("asurt_update.shutil.which", return_value=None):
+            asurt_update.standalone_shortcuts(launcher)
+            original = (desktop / filename).read_bytes()
+            asurt_update.standalone_shortcuts(launcher)
+        for entry in (desktop / filename, data / "applications" / filename):
+            self.assertEqual(entry.read_bytes(), original)
+            self.assertIn(f'Exec="{launcher}"\n', entry.read_text(encoding="utf-8"))
+            self.assertTrue(entry.stat().st_mode & 0o111)
 
     def test_runtime_cleanup_preserves_local_content_and_removes_only_verified_copies(self):
         with tempfile.TemporaryDirectory() as directory:
