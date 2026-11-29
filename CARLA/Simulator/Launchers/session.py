@@ -381,11 +381,14 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
             raise RuntimeError(f"ROS domain {domain} is in use by ASURT bag playback. Stop playback or choose a different domain.") from None
 
         sys.path.insert(0, str(TOOLS / "RViz"))
-        from module_control import CONFIG, module_plan
+        from module_control import CONFIG, CONTROL_COMMAND_TOPIC, CONTROL_REFERENCE_TOPIC, module_plan
+        from controller_relay import ControllerRelay
         from managed_modules import ManagedModules, PlannerActivity
 
         planner_activity = PlannerActivity(domain)
+        controller_relay = ControllerRelay(domain, CONTROL_REFERENCE_TOPIC, CONTROL_COMMAND_TOPIC)
         locks.callback(planner_activity.close)
+        locks.callback(controller_relay.close)
         planner_error = None
 
         def select_automatic_planner(topics):
@@ -648,6 +651,8 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
                     previous = None
                     config_error = None
                     weather_error = None
+                    relay_error = None
+                    routed_controller = None
                     while True:
                         if processes["driving"].poll() == 0:
                             return
@@ -664,17 +669,30 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
                                 print(f"Road weather grip update failed: {exc}", flush=True)
                         try:
                             latest_modules, _, updated = module_plan(automatic_planner=select_automatic_planner,
-                                                                      controller_input=controller_planner_input)
+                                                                      controller_input=controller_planner_input,
+                                                                      relay_controller=True)
                             managed.reconfigure(latest_modules)
                             module_names = {module.name for module in latest_modules}
                             enabled = updated
+                            routed_controller = next((module for module in latest_modules
+                                                      if module.controller_relay and enabled[module.name]), None)
                             config_error = None
                         except (OSError, ValueError, TypeError, KeyError) as exc:
                             if str(exc) != config_error:
                                 config_error = str(exc)
                                 print(f"Keeping previous module switches: {config_error}", flush=True)
+                        try:
+                            controller_relay.configure(routed_controller)
+                            relay_error = None
+                        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+                            controller_relay.close()
+                            if str(exc) != relay_error:
+                                relay_error = str(exc)
+                                print(f"Controller relay unavailable: {exc}", flush=True)
                         managed.reconcile(enabled)
                         current = managed.snapshot()
+                        if routed_controller:
+                            current[routed_controller.name]["path_topic"] = controller_relay.ready_topic()
                         if current != previous:
                             temporary = report.with_suffix(".tmp")
                             temporary.write_text(json.dumps(current, indent=2) + "\n")
@@ -686,6 +704,7 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
                     raise
                 finally:
                     mark_stopping()
+                    controller_relay.configure(None)
                     if "driving" in processes:
                         stop_process(processes["driving"])
                     stop_processes(proc for name, proc in reversed(tuple(processes.items()))

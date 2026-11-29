@@ -114,15 +114,27 @@ class ModuleSwitchTests(unittest.TestCase):
         self.assertIn("ZED Legacy Converter (disabled)", status["planning_classical"]["status"])
 
     def test_autonomous_planner_topics_skip_manual_and_raw_preview(self):
-        entries = mod.definitions({"team_planner": {"binary": "/tmp/team/planner", "label": "Team planner",
-                                                    "group": "Planning", "topic": "/team/path"}})
+        entries = mod.definitions({
+            "team_planner": {"binary": "/tmp/team/planner", "label": "Team planner",
+                             "group": "Planning", "topic": "/team/path"},
+            "preview_alias": {"binary": "/usr/bin/true", "label": "Preview alias",
+                              "group": "Planning", "topic": "/planning/deep_learning/raw_path"},
+        })
         with mock.patch.object(mod, "definitions", return_value=entries):
             topics = mod.autonomous_planners()
+            self.assertNotIn("/planning/deep_learning/raw_path", mod.autonomous_planners(include_explicit=True))
         self.assertIn("/team/path", topics)
         self.assertIn("/planning/deep_learning/path", topics)
         self.assertNotIn("/planning/deep_learning/raw_path", topics)
         self.assertNotIn("/planning/goal_pose/path", topics)
         self.assertNotIn("/planning/track_goal/path", topics)
+
+    def test_previous_raw_preview_preference_uses_automatic(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory)
+            (config / "autonomous-control.json").write_text(
+                '{"planner_topic": "/planning/deep_learning/raw_path"}', encoding="utf-8")
+            self.assertEqual(mod.autonomous_planner(config), "")
 
     def test_autonomous_planner_preference_persists_and_can_return_to_automatic(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(mod, "CONFIG", Path(directory)):
@@ -191,12 +203,26 @@ class ModuleSwitchTests(unittest.TestCase):
             self.assertIn("/team/path", detect.call_args.args[0])
             self.assertNotIn("/planning/goal_pose/path", detect.call_args.args[0])
 
+            relay_plan, _, effective = mod.module_plan(entries, overrides, automatic_planner=detect,
+                                                       relay_controller=True)
+            self.assertTrue(effective["team_controller"])
+            relayed = next(module for module in relay_plan if module.name == "team_controller")
+            self.assertEqual(relayed.planner_topic, "")
+            self.assertEqual(relayed.command()[5:11], [
+                "--ros-args", "-r", f"/team/reference:={mod.CONTROL_REFERENCE_TOPIC}",
+                "-r", f"/drive:={mod.CONTROL_COMMAND_TOPIC}", "--",
+            ])
             detect.return_value = "/team/path"
             started, _, effective = mod.module_plan(entries, overrides, automatic_planner=detect)
             self.assertTrue(effective["team_controller"])
             controller = next(module for module in started if module.name == "team_controller")
             self.assertEqual(controller.command()[7], "/team/reference:=/team/path")
             self.assertNotEqual(started, planned)
+            relay_plan, _, _ = mod.module_plan(entries, overrides, automatic_planner=detect,
+                                               relay_controller=True)
+            routed = next(module for module in relay_plan if module.name == "team_controller")
+            self.assertEqual(routed.planner_topic, "/team/path")
+            self.assertEqual(routed.command(), relayed.command())
 
             detect.return_value = "/unknown/path"
             _, _, effective = mod.module_plan(entries, overrides, automatic_planner=detect)

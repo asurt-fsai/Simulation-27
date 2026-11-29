@@ -28,6 +28,9 @@ AUTONOMOUS_CONTROLLERS = ("control_pure_pursuit_auto", "control_stanley_auto")
 DRIVE_CONTROLLERS = (*AUTONOMOUS_CONTROLLERS, "control_pure_pursuit", "control_stanley",
                      "control_fs26_simple", "control_fs26_adaptive")
 MANUAL_PLANNERS = {"planning_goal_pose", "planning_track_goal"}
+PREVIEW_PATHS = {"/planning/deep_learning/raw_path"}
+CONTROL_REFERENCE_TOPIC = "/asurt/control/reference_path"
+CONTROL_COMMAND_TOPIC = "/asurt/control/controller_command"
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,7 @@ class Module:
     drive_topic: str = ""
     planner_input_topic: str = ""
     planner_topic: str = ""
+    controller_relay: bool = False
 
     @property
     def stock_id(self):
@@ -66,11 +70,14 @@ class Module:
         if not self.local:
             return ["bash", str(self.script), *self.arguments]
         arguments = self.arguments
-        if self.planner_input_topic and self.planner_topic:
+        if self.controller_relay:
+            arguments = ("--ros-args", "-r", f"{self.planner_input_topic}:={CONTROL_REFERENCE_TOPIC}",
+                         "-r", f"{self.drive_topic or '/drive'}:={CONTROL_COMMAND_TOPIC}", "--", *arguments)
+        elif self.planner_input_topic and self.planner_topic:
             # ROS applies the first matching rule. An explicit selection takes priority
             # over any remap already supplied in the module's command arguments.
             arguments = ("--ros-args", "-r", f"{self.planner_input_topic}:={self.planner_topic}", "--", *arguments)
-        if self.drive_topic and self.drive_topic != "/drive":
+        if not self.controller_relay and self.drive_topic and self.drive_topic != "/drive":
             arguments += ("--ros-args", "-r", f"{self.drive_topic}:=/drive")
         return ["bash", str(HERE / "module-entry.sh"), self.setup, self.binary,
                 str(self.script or ""), *arguments]
@@ -248,10 +255,9 @@ def autonomous_planners(*, include_explicit=False, entries=None):
     topics = {
         module.topic: module.label
         for module in entries if module.topic and module.group.casefold() in {"pathplanning", "path planning", "planning"}
+        and module.topic not in PREVIEW_PATHS
         and (module.stock_id not in MANUAL_PLANNERS or (include_explicit and module.stock_id == "planning_goal_pose"))
     }
-    if include_explicit and any(module.stock_id == "planning_deep_learning" for module in entries):
-        topics["/planning/deep_learning/raw_path"] = "Deep Learning (raw LSTM)"
     return topics
 
 
@@ -262,7 +268,8 @@ def autonomous_planner(config=None):
         return ""
     if not isinstance(settings, dict) or not isinstance(settings.get("planner_topic", ""), str):
         raise ValueError("Invalid autonomous planner preference.")
-    return settings.get("planner_topic", "")
+    topic = settings.get("planner_topic", "")
+    return "" if topic in PREVIEW_PATHS else topic
 
 
 def save_autonomous_planner(topic):
@@ -351,7 +358,8 @@ def saved_overrides(path=None):
         return {}
 
 
-def module_plan(entries=None, overrides=None, *, config=None, automatic_planner=None, controller_input=None):
+def module_plan(entries=None, overrides=None, *, config=None, automatic_planner=None, controller_input=None,
+                relay_controller=False):
     entries = definitions() if entries is None else entries
     overrides = saved_overrides() if overrides is None else overrides
     desired = {module.name: overrides.get(module.name, module.default_enabled) for module in entries}
@@ -380,7 +388,8 @@ def module_plan(entries=None, overrides=None, *, config=None, automatic_planner=
             waiting_for_planner = not planner
     if planner_input:
         selected = planner if planner in candidates else ""
-        entries = [replace(module, planner_input_topic=planner_input, planner_topic=selected)
+        entries = [replace(module, planner_input_topic=planner_input, planner_topic=selected,
+                           controller_relay=relay_controller)
                    if module.name == controller else module for module in entries]
     cone_map = ids.get("slam_cone_map")
     if fake:
@@ -397,7 +406,7 @@ def module_plan(entries=None, overrides=None, *, config=None, automatic_planner=
             desired[module.name] and not (fake and module.name != fake
                                           and module.stock_id in (*FAKE_PROVIDERS, "slam_cone_map"))
             and not (controller and module.drives_vehicle and module.name != controller)
-            and not (waiting_for_planner and module.name == controller)
+            and not (waiting_for_planner and module.name == controller and not relay_controller)
             and all(effective[dep] for dep in module.dependencies)
         )
     return entries, desired, effective
@@ -549,9 +558,9 @@ def live_states(session=None):
                   "simulator offline" if not ready else
                   running.get("error") or "starting")
         path_topic = running.get("path_topic", module.planner_topic) if pids and effective[module.name] else None
-        if (ready and effective[module.name] and not pids
+        if (ready and effective[module.name]
                 and running.get("path_topic") == "" and not running.get("error")):
-            status = "waiting for one live planner"
+            status = "waiting for a valid planner path"
         if pids and effective[module.name] and module.stock_id in AUTONOMOUS_CONTROLLERS:
             try:
                 info = json.loads((Path(session["log"]) / f"{module.stock_id}-readiness.json").read_text())

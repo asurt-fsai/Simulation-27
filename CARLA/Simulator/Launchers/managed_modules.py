@@ -1,7 +1,9 @@
 """Reconcile module switches within the single PC simulator supervisor."""
 
+from dataclasses import replace
 from functools import partial
 from math import isfinite
+from threading import Lock, Thread
 import time
 
 
@@ -15,6 +17,8 @@ class PlannerActivity:
         self.context = None
         self.node = None
         self.executor = None
+        self.thread = None
+        self.lock = Lock()
         self.subscriptions = {}
         self.received = {}
         self.controller = None
@@ -37,6 +41,8 @@ class PlannerActivity:
         self.path_type = Path
         self.qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         self.missing_node_error = NodeNameNonExistentError
+        self.thread = Thread(target=self.executor.spin, name="asurt-planner-activity", daemon=True)
+        self.thread.start()
 
     def publishers(self, topic):
         return tuple(bytes(info.endpoint_gid) for info in self.node.get_publishers_info_by_topic(topic)
@@ -94,11 +100,16 @@ class PlannerActivity:
         return None
 
     def receive(self, topic, path):
-        if len(path.poses) < 2 or not all(isfinite(p.pose.position.x) and isfinite(p.pose.position.y)
-                                          for p in path.poses):
-            self.received.pop(topic, None)
-            return
-        self.received[topic] = (time.monotonic(), self.publishers(topic))
+        valid = len(path.poses) >= 2 and all(isfinite(p.pose.position.x) and isfinite(p.pose.position.y)
+                                             for p in path.poses)
+        with self.lock:
+            if topic not in self.subscriptions:
+                return
+            if valid:
+                self.received[topic] = (time.monotonic(), self.publishers(topic), True)
+            elif topic in self.received:
+                stamp, publishers, _ = self.received[topic]
+                self.received[topic] = (stamp, publishers, False)
 
     def select(self, topics):
         topics = set(topics)
@@ -107,35 +118,43 @@ class PlannerActivity:
                 return ""
             self.start()
 
-        for topic in self.subscriptions.keys() - topics:
-            self.node.destroy_subscription(self.subscriptions.pop(topic))
-            self.received.pop(topic, None)
-        for topic in sorted(topics - self.subscriptions.keys()):
-            self.subscriptions[topic] = self.node.create_subscription(
-                self.path_type, topic, partial(self.receive, topic), self.qos)
-        for _ in topics:
-            self.executor.spin_once(timeout_sec=0)
+        with self.lock:
+            for topic in self.subscriptions.keys() - topics:
+                self.node.destroy_subscription(self.subscriptions.pop(topic))
+                self.received.pop(topic, None)
+            for topic in sorted(topics - self.subscriptions.keys()):
+                self.subscriptions[topic] = self.node.create_subscription(
+                    self.path_type, topic, partial(self.receive, topic), self.qos)
+            received = tuple(self.received.items())
 
+        # Keep observing the same source between valid samples. The relay holds
+        # commands immediately when that source withdraws its path.
         now = time.monotonic()
         live = []
-        for topic, (stamp, publishers) in self.received.items():
+        recent = []
+        for topic, (stamp, publishers, valid) in received:
             if now - stamp >= self.MAX_PATH_AGE:
                 continue
             current = self.publishers(topic)
             if current:
                 if len(current) != 1 or current != publishers:
                     return ""
-                live.append(topic)
-        return live[0] if len(live) == 1 else ""
+                recent.append(topic)
+                if valid:
+                    live.append(topic)
+        candidates = live or recent
+        return candidates[0] if len(candidates) == 1 else ""
 
     def close(self):
         if self.executor is not None:
             self.executor.shutdown()
+        if self.thread is not None:
+            self.thread.join()
         if self.node is not None:
             self.node.destroy_node()
         if self.context is not None:
             self.context.try_shutdown()
-        self.executor = self.node = self.context = None
+        self.thread = self.executor = self.node = self.context = None
         self.subscriptions.clear()
         self.received.clear()
 
@@ -156,7 +175,10 @@ class ManagedModules:
         current = {module.name: module for module in entries}
         changed = set()
         for module in self.entries:
-            if current.get(module.name) != module or changed.intersection(module.dependencies):
+            latest = current.get(module.name)
+            if latest and module.controller_relay and latest.controller_relay:
+                latest = replace(latest, planner_topic=module.planner_topic)
+            if latest != module or changed.intersection(module.dependencies):
                 changed.add(module.name)
         for module in reversed(self.entries):
             name = module.name
