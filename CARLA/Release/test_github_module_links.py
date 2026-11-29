@@ -46,11 +46,14 @@ class GitHubModuleLinkTests(unittest.TestCase):
             custom.touch()
             self.assertEqual(prepare_steps({root: {"prepare": "prepare.sh"}}), {custom.resolve(): root})
 
-    def test_missing_avx512_kernels_retry_in_another_source_copy(self):
+    def test_missing_avx512_kernels_retry_through_workspace_modules_symlink(self):
         with tempfile.TemporaryDirectory() as directory:
             test = Path(directory)
-            source = test / "upstream"
-            source.mkdir()
+            systems = test / "Simulation/Systems"
+            source = systems / "upstream"
+            source.mkdir(parents=True)
+            modules = test / "Modules"
+            modules.symlink_to(systems, target_is_directory=True)
             project = source / "solver/CMakeLists.txt"
             project.parent.mkdir()
             original = "project(blasfeo C ASM)\n"
@@ -63,13 +66,13 @@ if grep -q 'ASURT CPU fallback' solver/CMakeLists.txt; then
     exit 0
 fi
 printf '%s\\n' 'CMAKE_PROJECT_NAME:STATIC=blasfeo' 'TARGET:UNINITIALIZED=X64_INTEL_SKYLAKE_X' \
-    "CMAKE_HOME_DIRECTORY:INTERNAL=$PWD/solver" > CMakeCache.txt
+    "CMAKE_HOME_DIRECTORY:INTERNAL=$(pwd -P)/solver" > CMakeCache.txt
 echo 'undefined reference to kernel_sgemm_nt_4x4_vs_lib4ccc'
 exit 1
 """)
             metadata = {source: {}}
             with (test / "build.log").open("w") as log:
-                staged, locations = prepare_build([], source, test / "build", prepare_steps(metadata), metadata,
+                staged, locations = prepare_build([], source, modules / "build", prepare_steps(metadata), metadata,
                                                   os.environ.copy(), log)
             self.assertEqual(project.read_text(), original)
             self.assertEqual(staged.parent.name, "prepare-retry")

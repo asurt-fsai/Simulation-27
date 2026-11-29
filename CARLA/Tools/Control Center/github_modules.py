@@ -192,6 +192,8 @@ def failed_blasfeo_project(staged, log, start):
         output.seek(start)
         if not any("undefined reference" in line and "kernel_" in line for line in output):
             return None
+    # CMake records physical paths even when the importer entered through Modules.
+    staged = staged.resolve()
     for cache in staged.rglob("CMakeCache.txt"):
         values = dict(line.split("=", 1) for line in cache.read_text(errors="replace").splitlines()
                       if "=" in line and not line.startswith(("#", "//")))
