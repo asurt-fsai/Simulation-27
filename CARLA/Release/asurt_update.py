@@ -773,7 +773,7 @@ def ask(label, policy):
     return input(f"Download {label}? [y/N] ").strip().casefold() in {"y", "yes"}
 
 
-def update_maps(args, root, runtime, wsl_runtime=None):
+def update_maps(args, root, runtime, wsl_runtime=None, *, launchers=None):
     local = args.manifest and not args.manifest.startswith("https://")
     if args.catalog:
         source = args.catalog
@@ -813,7 +813,7 @@ def update_maps(args, root, runtime, wsl_runtime=None):
     registry = root / "state" / "maps"
     registry.mkdir(parents=True, exist_ok=True)
     # Use the installed launcher to recognize registered packs and validate their base.
-    sys.path.insert(0, str(root / "current" / "Simulation/CARLA/Launchers"))
+    sys.path.insert(0, str(launchers or root / "current" / "Simulation/CARLA/Launchers"))
     from map_packs import check_base, read_pack, register
     compatible_count = 0
     for item in catalog["maps"]:
@@ -863,6 +863,42 @@ def update_maps(args, root, runtime, wsl_runtime=None):
         print(f'Added {item["label"]}.')
     if args.maps == "all" and catalog["maps"] and compatible_count == 0:
         raise ValueError("No map pack in the catalog matches the installed CARLA runtime.")
+
+
+def install_standalone(args, root, manifest):
+    """Install the CARLA server and maps independently of the ROS stack."""
+    current = root / "current"
+    runtimes = root / "runtimes"
+    if os.path.lexists(current) and (not current.is_symlink() or current.resolve().parent != runtimes):
+        raise ValueError("Choose a separate directory for standalone CARLA.")
+    asset = manifest["runtime"]["linux"]
+    runtime = runtimes / asset["sha256"]
+    cache = root / "cache"
+    ensure_artifact(asset, args, cache, runtime, "Simulator", shipping=SHIP["linux"])
+    enable_dynamic_prop_sensor_trace(runtime)
+    if args.maps != "none":
+        patch_asset = manifest["stack_patch"]
+        patch = root / "stack-patches" / patch_asset["sha256"]
+        ensure_artifact(patch_asset, args, cache, patch, "Map installer tools")
+        launchers = patch / "Simulation/CARLA/Launchers"
+        update_maps(args, root, runtime, launchers=launchers)
+        from map_packs import catalog, check_base, install
+        for pack in catalog(root / "state/maps").values():
+            check_base(pack, "LinuxNoEditor", runtime)
+            install(pack, "LinuxNoEditor", runtime)
+    launcher = root / "asurt-carla"
+    temporary = launcher.with_suffix(".next")
+    temporary.write_text(
+        '#!/usr/bin/env bash\n'
+        'set -e\n'
+        'cd -- "$(dirname -- "$0")/current"\n'
+        f'exec ./{SHIP["linux"]} -quality-level=Low -vulkan "$@"\n',
+        encoding="utf-8",
+    )
+    temporary.chmod(0o755)
+    temporary.replace(launcher)
+    activate(runtime, current)
+    print(f"ASURT CARLA {manifest['tag']} is ready. Run {launcher}")
 
 
 def linux_shortcuts(root):
@@ -958,11 +994,12 @@ def main():
     parser.add_argument("--with-wsl-runtime", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--catalog")
     parser.add_argument("--branch", default="main")
-    parser.add_argument("--root", type=Path, default=Path.home() / ".local/share/asurt")
+    parser.add_argument("--root", type=Path)
     parser.add_argument("--windows-root", type=Path)
     parser.add_argument("--platform", choices=SHIP, default="linux")
     parser.add_argument("--maps", choices=("ask", "all", "none"), default="ask")
     parser.add_argument("--no-shortcuts", action="store_true")
+    parser.add_argument("--standalone", action="store_true")
     parser.add_argument("--fixture", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not (args.manifest and not args.manifest.startswith("https://")) and not REPO.fullmatch(args.repository):
@@ -973,7 +1010,10 @@ def main():
         parser.error("Authenticated downloads require the downloaded release metadata.")
     if args.with_wsl_runtime and args.platform != "windows":
         parser.error("The additional WSL runtime applies to the Windows installer.")
-    root = args.root.expanduser().resolve()
+    if args.standalone and (args.platform != "linux" or args.windows_root):
+        parser.error("Standalone CARLA requires the Linux platform.")
+    default = Path.home() / ".local/share" / ("asurt-carla" if args.standalone else "asurt")
+    root = (args.root or default).expanduser().resolve()
     log = root / "state/log/carla"
     log.mkdir(parents=True, exist_ok=True)
     source = args.manifest or f"https://github.com/{args.repository}/releases/latest/download/asurt-release.json"
@@ -992,6 +1032,9 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError("Stop the ASURT simulator before installing an update.") from None
+        if args.standalone:
+            install_standalone(args, root, manifest)
+            return
         runtime_asset = manifest["runtime"][args.platform]
         stack_asset = manifest["stack"]
         runtime_root = args.windows_root.resolve() if args.windows_root else root

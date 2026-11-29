@@ -76,6 +76,7 @@ Tool keys include `track`, `weather`, `trackdraw`, `manager`, `map-packs`, `ros-
 - Choose **Add module** or **Update module**, then choose **Manually** or **GitHub link**. Manual registration accepts an already-built executable under `install/<package>/lib/<package>/` and its `install/local_setup.bash`. Manual updates let you edit the ID, name, group, topics, dependencies, and launch arguments.
 - A GitHub import fetches the revision and its submodules, installs dependencies declared in `package.xml` with rosdep, and builds ROS 2 Humble packages with colcon under **Modules → GitHub**. If system packages need administrator access, the importer opens a terminal for the password prompt. A repository or package can also supply a `requirements.txt` for Python dependencies installed alongside that build.
 - For extra setup, a repository or package can include `asurt-module.json` with a `"prepare"` path relative to that folder. The importer also looks for `build_solver.sh` or `build_solvers.sh` there and in its `scripts/` and `src/` folders. It runs preparation in a build copy before colcon, so generated files leave the editable checkout clean. Scripts can install libraries under `$ASURT_MODULE_DEPENDENCY_PREFIX` or an `install/` next to the script. The metadata can also set `"requirements"` to use a different requirements file. Importable packages install at least one executable under `lib/<package>`.
+- A module can declare a relative `"prepare_fallback"` script in `asurt-module.json`. ASURT retries once in a fresh build copy if preparation fails. It also detects missing BLASFEO kernels in the Skylake-X build and tries a target supported by the host CPU.
 - Imports use your configured Git credentials or an existing GitHub CLI session. Review the autofilled fields and choose **Save** to select the local build. Updates compare the Git revisions, keep your module settings, and preserve the working build if the new one fails.
 - For a controller that publishes `ackermann_msgs/msg/AckermannDriveStamped`, set its **Controller command topic**. System Manager remaps it to `/drive` and keeps one configured drive controller active at a time. Use `/drive` if the node already publishes there.
 - **Sim Settings** contains the FakeMAP and FakeSLAM position-noise controls and the autonomous planner selector. **Remove module** removes the entry from System Manager.
@@ -93,6 +94,17 @@ the same file, review the incoming version under `workspace/.asurt-updates/`.
 Installer updates keep module selections and switches in `Settings/` and
 leave local build directories in place. A module selected as **Local**
 continues to use its selected executable after an upgrade.
+
+## Standalone CARLA on Ubuntu
+
+On native Ubuntu 24.04 x86-64, the Linux installer defaults to standalone CARLA. On native Ubuntu 22.04 x86-64, add `--standalone` to request the same install. It uses a separate directory and installs the CARLA server, the bundled Flat Asphalt level, and compatible map packs you select. Use `--maps none` to install only the bundled map.
+
+```bash
+bash Install-ASURT.sh --standalone --maps all
+~/.local/share/asurt-carla/asurt-carla
+```
+
+Pass Unreal command-line options to `asurt-carla`, for example `-RenderOffScreen` or `-carla-rpc-port=2100`. The default map is Flat Asphalt. A compatible CARLA API client can select an installed map pack. Standalone mode leaves ROS, System Manager, and the Python client environment to your own setup. Run the same installer again to update.
 
 ## Publish and update
 

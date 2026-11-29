@@ -1,12 +1,13 @@
 """Accept GitHub repository links as copied from chat or Markdown."""
 
 from pathlib import Path
+import os
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Tools/Control Center"))
-from github_modules import github_link, prepare_steps
+from github_modules import github_link, prepare_build, prepare_steps
 
 
 class GitHubModuleLinkTests(unittest.TestCase):
@@ -44,3 +45,48 @@ class GitHubModuleLinkTests(unittest.TestCase):
             custom = root / "prepare.sh"
             custom.touch()
             self.assertEqual(prepare_steps({root: {"prepare": "prepare.sh"}}), {custom.resolve(): root})
+
+    def test_missing_avx512_kernels_retry_in_another_source_copy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            test = Path(directory)
+            source = test / "upstream"
+            source.mkdir()
+            project = source / "solver/CMakeLists.txt"
+            project.parent.mkdir()
+            original = "project(blasfeo C ASM)\n"
+            project.write_text(original)
+            script = source / "build_solver.sh"
+            script.write_text("""set -e
+if grep -q 'ASURT CPU fallback' solver/CMakeLists.txt; then
+    test ! -e CMakeCache.txt
+    mkdir -p install/lib
+    exit 0
+fi
+printf '%s\\n' 'CMAKE_PROJECT_NAME:STATIC=blasfeo' 'TARGET:UNINITIALIZED=X64_INTEL_SKYLAKE_X' \
+    "CMAKE_HOME_DIRECTORY:INTERNAL=$PWD/solver" > CMakeCache.txt
+echo 'undefined reference to kernel_sgemm_nt_4x4_vs_lib4ccc'
+exit 1
+""")
+            metadata = {source: {}}
+            with (test / "build.log").open("w") as log:
+                staged, locations = prepare_build([], source, test / "build", prepare_steps(metadata), metadata,
+                                                  os.environ.copy(), log)
+            self.assertEqual(project.read_text(), original)
+            self.assertEqual(staged.parent.name, "prepare-retry")
+            self.assertTrue((locations[1] / "lib").is_dir())
+
+    def test_module_declared_fallback_has_clean_build_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            test = Path(directory)
+            source = test / "upstream"
+            source.mkdir()
+            (source / "prepare.sh").write_text("touch incomplete\nexit 1\n")
+            (source / "fallback.sh").write_text(
+                'set -e\ntest ! -e incomplete\nmkdir -p "$ASURT_MODULE_DEPENDENCY_PREFIX/lib"\n'
+            )
+            metadata = {source: {"prepare": "prepare.sh", "prepare_fallback": "fallback.sh"}}
+            with (test / "build.log").open("w") as log:
+                staged, locations = prepare_build([], source, test / "build", prepare_steps(metadata), metadata,
+                                                  os.environ.copy(), log)
+            self.assertEqual(staged.parent.name, "prepare-retry")
+            self.assertTrue((locations[0] / "lib").is_dir())

@@ -185,6 +185,90 @@ def prepare_steps(metadata_by_folder):
     return scripts
 
 
+def failed_blasfeo_project(staged, log, start):
+    """Identify the missing-kernel failure in an AVX-512 build of vendored BLASFEO."""
+    log.flush()
+    with open(log.name, encoding="utf-8", errors="replace") as output:
+        output.seek(start)
+        if not any("undefined reference" in line and "kernel_" in line for line in output):
+            return None
+    for cache in staged.rglob("CMakeCache.txt"):
+        values = dict(line.split("=", 1) for line in cache.read_text(errors="replace").splitlines()
+                      if "=" in line and not line.startswith(("#", "//")))
+        targets = (values.get("TARGET:STRING"), values.get("TARGET:UNINITIALIZED"))
+        if values.get("CMAKE_PROJECT_NAME:STATIC") != "blasfeo" or "X64_INTEL_SKYLAKE_X" not in targets:
+            continue
+        if source := values.get("CMAKE_HOME_DIRECTORY:INTERNAL"):
+            project = (Path(source) / "CMakeLists.txt").resolve()
+            if project.is_relative_to(staged) and project.is_file():
+                return project.relative_to(staged)
+    return None
+
+
+def use_compatible_blasfeo(project):
+    cpu_flags = [set(line.partition(":")[2].split()) for line in Path("/proc/cpuinfo").read_text().splitlines()
+                 if line.partition(":")[0].strip() == "flags"]
+    avx2_fma = bool(cpu_flags) and all({"avx2", "fma"} <= flags for flags in cpu_flags)
+    target = "X64_INTEL_HASWELL" if avx2_fma else "GENERIC"
+    native_flags = r"-march=[^ \t]+|-mavx512[^ \t]*|-DUSE_AVX512(=[^ \t]+)?"
+    if not avx2_fma:
+        native_flags += r"|-mavx2|-mfma|-DUSE_(AVX2|FMA)(=[^ \t]+)?"
+    source = project.read_text(encoding="utf-8")
+    declaration = re.search(r"(?im)^[ \t]*project\([ \t]*blasfeo\b[^)\n]*\)", source)
+    if not declaration:
+        raise RuntimeError("Could not apply the BLASFEO CPU fallback to this CMake project.")
+    index = declaration.end()
+    # Override the vendor's explicit -DTARGET in the disposable source copy.
+    override = (
+        f'\nset(TARGET "{target}" CACHE STRING "ASURT CPU fallback" FORCE)\n'
+        "foreach(language C CXX ASM)\n"
+        f'  string(REGEX REPLACE "(^|[ \\t])({native_flags})" "" '
+        'CMAKE_${language}_FLAGS "${CMAKE_${language}_FLAGS}")\n'
+        "endforeach()\n"
+    )
+    project.write_text(source[:index] + override + source[index:], encoding="utf-8")
+    return target
+
+
+def prepare_build(prefix, checkout, build, steps, metadata, env, log):
+    compatibility_project = None
+    replacement = None
+    for attempt in (build, build / "prepare-retry"):
+        # Preserve the Git checkout and never retry using partial build outputs.
+        staged = attempt / "source"
+        shutil.copytree(checkout, staged, symlinks=True)
+        dependency_prefix = attempt / "dependencies"
+        env.update(ASURT_MODULE_BUILD_DIR=str(attempt), ASURT_MODULE_DEPENDENCY_PREFIX=str(dependency_prefix))
+        locations = [dependency_prefix]
+        if compatibility_project:
+            target = use_compatible_blasfeo(staged / compatibility_project)
+            log.write(f"Retrying BLASFEO with the compatible CPU target {target}.\n")
+        try:
+            for script, folder in steps.items():
+                chosen = replacement[1] if replacement and script == replacement[0] else script
+                staged_script = staged / chosen.relative_to(checkout)
+                log.write(f"Preparing dependencies with {chosen.relative_to(checkout)}\n")
+                log.flush()
+                start = log.tell()
+                run_command([*prefix, "bash", str(staged_script)], log, env=env,
+                            cwd=staged / folder.relative_to(checkout), capture=False)
+                locations.append(staged_script.parent / "install")
+            return staged, locations
+        except RuntimeError:
+            if attempt != build:
+                raise
+            if fallback := metadata[folder].get("prepare_fallback"):
+                alternative = child_path(folder, fallback)
+                if not alternative.is_file() or alternative == script:
+                    raise ValueError(f"Invalid module preparation fallback: {alternative}")
+                replacement = (script, alternative)
+                log.write(f"Retrying with the module's preparation fallback {fallback}.\n")
+            else:
+                compatibility_project = failed_blasfeo_project(staged, log, start)
+                if not compatibility_project:
+                    raise
+
+
 def install_ros_dependencies(prefix, source, output, env, log):
     if not shutil.which("rosdep"):
         raise RuntimeError("Install python3-rosdep using the ASURT installer before building GitHub modules.")
@@ -306,21 +390,8 @@ def workspace_build(root, workspace, checkout_source, source, name, log):
     build_source = source
     overlay_paths = {}
     if steps:
-        # Build in a copy so relative solver outputs work and the editable checkout
-        # stays clean for Git diffs. Keep the whole tree for linked package paths.
-        staged = build / "source"
-        shutil.copytree(checkout_root, staged, symlinks=True)
+        staged, dependency_locations = prepare_build(prefix, checkout_root, build, steps, metadata_by_folder, env, log)
         build_source = staged / source.relative_to(checkout_root)
-        dependency_prefix = build / "dependencies"
-        env.update(ASURT_MODULE_BUILD_DIR=str(build), ASURT_MODULE_DEPENDENCY_PREFIX=str(dependency_prefix))
-        dependency_locations = [dependency_prefix]
-        for script, folder in steps.items():
-            staged_script = staged / script.relative_to(checkout_root)
-            log.write(f"Preparing dependencies with {script.relative_to(checkout_root)}\n")
-            log.flush()
-            run_command([*prefix, "bash", str(staged_script)], log, env=env,
-                        cwd=staged / folder.relative_to(checkout_root), capture=False)
-            dependency_locations.append(staged_script.parent / "install")
         locations = [directory for directory in dict.fromkeys(dependency_locations) if directory.is_dir()]
         library_dirs = [directory / relative for directory in locations
                         for relative in ("lib", "lib64", "lib/x86_64-linux-gnu")]

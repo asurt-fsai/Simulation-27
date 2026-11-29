@@ -5,10 +5,11 @@ manifest=
 branch=main
 platform=linux
 windows_root=
-root="$HOME/.local/share/asurt"
+root=
 maps=ask
 skip_dependencies=false
 with_wsl_runtime=false
+standalone=false
 extra=()
 while (($#)); do
     case "$1" in
@@ -22,8 +23,9 @@ while (($#)); do
         --catalog) extra+=("$1" "${2:?}"); shift 2 ;;
         --no-shortcuts|--fixture) extra+=("$1"); shift ;;
         --skip-dependencies) skip_dependencies=true; shift ;;
+        --standalone) standalone=true; shift ;;
         --with-wsl-runtime) with_wsl_runtime=true; shift ;;
-        --help) echo "Usage: bash Install-ASURT.sh --repository OWNER/REPO [--maps ask|all|none]"; exit ;;
+        --help) echo "Usage: bash Install-ASURT.sh [--standalone] [--maps ask|all|none] [--repository OWNER/REPO]"; exit ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -32,6 +34,22 @@ wsl2=false
 kernel_release=$(uname -r)
 if [[ "$kernel_release" == *microsoft-standard* || "$kernel_release" == *WSL2* ]]; then
     wsl2=true
+fi
+
+source /etc/os-release
+if [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 && "$platform" == linux && "$wsl2" == false ]]; then
+    standalone=true
+fi
+if [[ "$standalone" == true ]]; then
+    if [[ "$platform" != linux || "$with_wsl_runtime" == true || "$wsl2" == true ]]; then
+        echo 'Standalone CARLA requires a native Linux installation.' >&2
+        exit 2
+    fi
+    root="${root:-$HOME/.local/share/asurt-carla}"
+    extra+=(--standalone)
+    echo 'Installing standalone CARLA.'
+else
+    root="${root:-$HOME/.local/share/asurt}"
 fi
 
 public=false
@@ -117,9 +135,9 @@ temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
 
 if [[ "$skip_dependencies" == false ]]; then
-    source /etc/os-release
-    if [[ "$ID" != ubuntu || "$VERSION_ID" != 22.04 || "$(uname -m)" != x86_64 ]]; then
-        echo "This ASURT release requires Ubuntu 22.04 x86-64." >&2
+    if [[ "$ID" != ubuntu || "$(uname -m)" != x86_64 ||
+          ( "$VERSION_ID" != 22.04 && ( "$VERSION_ID" != 24.04 || "$standalone" == false ) ) ]]; then
+        echo "The ASURT ROS stack requires Ubuntu 22.04 x86-64. Standalone CARLA also supports Ubuntu 24.04 x86-64." >&2
         exit 2
     fi
     if [[ "$(id -u)" == 0 ]]; then
@@ -128,6 +146,10 @@ if [[ "$skip_dependencies" == false ]]; then
     fi
     missing=()
     bootstrap_packages=(python3 curl ca-certificates)
+    if [[ "$standalone" == true ]]; then
+        bootstrap_packages+=(libvulkan1 mesa-vulkan-drivers libglu1-mesa libx11-6 libxext6 libxrandr2
+            libxcursor1 libxi6 libxss1 libxxf86vm1 libxkbcommon0)
+    fi
     if [[ -z "$manifest" && "$public" == false ]]; then bootstrap_packages+=(gh); fi
     for name in "${bootstrap_packages[@]}"; do
         dpkg-query -W -f='${db:Status-Status}' "$name" 2>/dev/null | grep -qx installed || missing+=("$name")
@@ -228,7 +250,7 @@ if not re.fullmatch(r"[a-f0-9]{64}", checksum) or hashlib.sha256(target.read_byt
     sys.exit("ASURT updater checksum verification failed.")
 PY
 
-if [[ "$skip_dependencies" == false ]]; then
+if [[ "$skip_dependencies" == false && "$standalone" == false ]]; then
     if ! apt-cache show ros-humble-ros-base >/dev/null 2>&1 && [[ ! -r /opt/ros/humble/setup.bash ]]; then
         echo "Installing the ROS 2 Ubuntu repository configurationâ€¦"
         url=$(python3 - <<'PY'

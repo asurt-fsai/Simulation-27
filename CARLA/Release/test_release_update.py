@@ -16,11 +16,36 @@ from urllib.error import HTTPError, URLError
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Simulator/Launchers"))
 import release_update as update
 import asurt_update
-from asurt_update import add_ros_bags_to_edited_manager, record_release, select_release_repository
+from asurt_update import add_ros_bags_to_edited_manager, install_standalone, record_release, select_release_repository
 from types import SimpleNamespace
 
 
 class ReleaseUpdateTest(unittest.TestCase):
+    def test_standalone_installs_and_launches_the_verified_runtime(self):
+        source = self.root / "source"
+        shipping = source / asurt_update.SHIP["linux"]
+        shipping.parent.mkdir(parents=True)
+        shipping.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        shipping.chmod(0o755)
+        config = source / "CarlaUE4/Config/DefaultEngine.ini"
+        config.parent.mkdir()
+        config.write_text("[/Script/Engine.CollisionProfile]\n")
+        archive = self.root / "runtime.tar.gz"
+        with tarfile.open(archive, "w:gz") as package:
+            package.add(source, arcname=".")
+        manifest = {
+            "tag": "v0.1.0-flat",
+            "runtime": {"linux": {"file": archive.name, "sha256": asurt_update.digest(archive),
+                                  "shipping_sha256": asurt_update.digest(shipping)}},
+        }
+        options = SimpleNamespace(manifest=str(self.root / "asurt-release.json"), tag=manifest["tag"],
+                                  github_cli=False, maps="none")
+        standalone = self.root / "standalone"
+        install_standalone(options, standalone, manifest)
+        result = subprocess.check_output(["bash", standalone / "asurt-carla", "-nullrhi"], text=True)
+        self.assertEqual(result.splitlines(), ["-quality-level=Low", "-vulkan", "-nullrhi"])
+        self.assertFalse((standalone / "stacks").exists())
+
     def test_runtime_cleanup_preserves_local_content_and_removes_only_verified_copies(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
