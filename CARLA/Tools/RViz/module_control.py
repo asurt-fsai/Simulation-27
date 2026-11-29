@@ -47,6 +47,8 @@ class Module:
     retired: bool = False
     bundled_id: str = ""
     drive_topic: str = ""
+    planner_input_topic: str = ""
+    planner_topic: str = ""
 
     @property
     def stock_id(self):
@@ -64,6 +66,10 @@ class Module:
         if not self.local:
             return ["bash", str(self.script), *self.arguments]
         arguments = self.arguments
+        if self.planner_input_topic and self.planner_topic:
+            # ROS applies the first matching rule. An explicit selection takes priority
+            # over any remap already supplied in the module's command arguments.
+            arguments = ("--ros-args", "-r", f"{self.planner_input_topic}:={self.planner_topic}", "--", *arguments)
         if self.drive_topic and self.drive_topic != "/drive":
             arguments += ("--ros-args", "-r", f"{self.drive_topic}:=/drive")
         return ["bash", str(HERE / "module-entry.sh"), self.setup, self.binary,
@@ -174,6 +180,14 @@ def definitions(sources=None, *, validate=False):
         drive_topic = settings.get("drive_topic", "").strip() or ("/drive" if override and topic == "/drive" else "")
         if drive_topic and (not override or not re.fullmatch(r"/[a-zA-Z0-9_/]+", drive_topic)):
             raise ValueError("The drive output requires a local executable and an absolute ROS topic.")
+        planner_input = settings.get("planner_input_topic", "")
+        if not isinstance(planner_input, str):
+            raise ValueError("The planner input must be a ROS topic.")
+        planner_input = planner_input.strip()
+        if planner_input and (not override or not (drive_topic or (base and base.drives_vehicle))
+                              or planner_input in ("/drive", drive_topic)
+                              or not re.fullmatch(r"/[a-zA-Z0-9_/]+", planner_input)):
+            raise ValueError("Enter a separate absolute planner input topic for the local controller.")
         if not label or not group or (topic and not re.fullmatch(r"/[a-zA-Z0-9_/]+", topic)):
             raise ValueError("Modules need a name, a group, and an absolute ROS topic when specified.")
         if not topic and not drive_topic:
@@ -187,7 +201,7 @@ def definitions(sources=None, *, validate=False):
                                group, label, base.default_enabled if base else False,
                                setup, bool(override), tuple(arguments), settings.get("revision", 0),
                                bundled_id=base.name if base and name != base.name else "",
-                               drive_topic=drive_topic)
+                               drive_topic=drive_topic, planner_input_topic=planner_input)
         hidden.discard(name)
     for name, module in modules.items():
         mapped = tuple(aliases.get(dependency, dependency) for dependency in module.dependencies)
@@ -229,8 +243,8 @@ def definitions(sources=None, *, validate=False):
     return active
 
 
-def autonomous_planners(*, include_explicit=False):
-    entries = definitions()
+def autonomous_planners(*, include_explicit=False, entries=None):
+    entries = definitions() if entries is None else entries
     topics = {
         module.topic: module.label
         for module in entries if module.topic and module.group.casefold() in {"pathplanning", "path planning", "planning"}
@@ -241,9 +255,9 @@ def autonomous_planners(*, include_explicit=False):
     return topics
 
 
-def autonomous_planner():
+def autonomous_planner(config=None):
     try:
-        settings = json.loads((CONFIG / "autonomous-control.json").read_text(encoding="utf-8"))
+        settings = json.loads(((config or CONFIG) / "autonomous-control.json").read_text(encoding="utf-8"))
     except FileNotFoundError:
         return ""
     if not isinstance(settings, dict) or not isinstance(settings.get("planner_topic", ""), str):
@@ -337,7 +351,7 @@ def saved_overrides(path=None):
         return {}
 
 
-def module_plan(entries=None, overrides=None):
+def module_plan(entries=None, overrides=None, *, config=None):
     entries = definitions() if entries is None else entries
     overrides = saved_overrides() if overrides is None else overrides
     desired = {module.name: overrides.get(module.name, module.default_enabled) for module in entries}
@@ -363,6 +377,14 @@ def module_plan(entries=None, overrides=None):
             and not (controller and module.drives_vehicle and module.name != controller)
             and all(effective[dep] for dep in module.dependencies)
         )
+    if any(module.planner_input_topic for module in entries):
+        try:
+            planner = autonomous_planner(config)
+        except (OSError, ValueError):
+            planner = ""
+        if planner and planner in autonomous_planners(include_explicit=True, entries=entries):
+            entries = [replace(module, planner_topic=planner) if module.planner_input_topic else module
+                       for module in entries]
     return entries, desired, effective
 
 
@@ -469,7 +491,7 @@ def live_states(session=None):
     if session and session.get("module_config"):
         config = Path(session["module_config"])
         entries = definitions(module_sources(config / "module-sources.json"))
-        entries, desired, effective = module_plan(entries, saved_overrides(config / "modules.json"))
+        entries, desired, effective = module_plan(entries, saved_overrides(config / "modules.json"), config=config)
     else:
         entries, desired, effective = module_plan()
     fake_label = next((module.label for module in entries if module.stock_id in FAKE_PROVIDERS
@@ -511,7 +533,7 @@ def live_states(session=None):
                   f"waiting for {', '.join(waiting_for)}" if waiting_for else
                   "simulator offline" if not ready else
                   running.get("error") or "starting")
-        path_topic = None
+        path_topic = module.planner_topic if pids and effective[module.name] else None
         if pids and effective[module.name] and module.stock_id in AUTONOMOUS_CONTROLLERS:
             try:
                 info = json.loads((Path(session["log"]) / f"{module.stock_id}-readiness.json").read_text())

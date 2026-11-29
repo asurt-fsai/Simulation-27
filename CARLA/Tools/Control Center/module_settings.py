@@ -25,6 +25,7 @@ class ModuleSettings:
         "group": "Group",
         "topic": "ROS topic",
         "drive_topic": "Controller command topic (AckermannDriveStamped, optional)",
+        "planner_input_topic": "Controller planner input topic (nav_msgs/Path, optional)",
         "dependencies": "Dependencies (comma-separated IDs)",
         "binary": "Local executable",
         "setup": "ROS workspace setup script (optional)",
@@ -40,7 +41,7 @@ class ModuleSettings:
         self.window.title("Module Settings")
         self.window.transient(parent)
         self.window.grab_set()
-        self.window.minsize(800, 545)
+        self.window.minsize(800, 580)
         self.window.protocol("WM_DELETE_WINDOW", self.close)
 
         notebook = ttk.Notebook(self.window)
@@ -124,7 +125,8 @@ class ModuleSettings:
 
         planner = ttk.LabelFrame(panel, text="Autonomous planner", padding=10)
         planner.pack(fill="x", pady=(10, 0))
-        ttk.Label(planner, text="Path source for both bundled autonomous controllers").pack(anchor="w")
+        ttk.Label(planner, text="Path source for bundled controllers and local controllers with a planner input.",
+                  wraplength=700).pack(anchor="w")
         self.planner_choice = ttk.Combobox(planner, state="readonly", width=64)
         self.planner_choice.pack(fill="x", pady=(5, 0))
         status = tk.StringVar(self.window)

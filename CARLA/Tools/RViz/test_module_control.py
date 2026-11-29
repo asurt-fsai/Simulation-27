@@ -136,6 +136,41 @@ class ModuleSwitchTests(unittest.TestCase):
             mod.save_autonomous_planner("")
             self.assertEqual(mod.autonomous_planner(), "")
 
+    def test_configured_local_controller_follows_the_selected_planner(self):
+        settings = {
+            "team_planner": {"binary": "/tmp/team/planner", "label": "Team planner",
+                             "group": "Planning", "topic": "/team/path"},
+            "team_controller": {"binary": "/tmp/team/controller", "label": "Team controller",
+                                "group": "Control", "topic": "", "drive_topic": "/team/drive",
+                                "planner_input_topic": "/planning/classical/path",
+                                "arguments": ["--ros-args", "-r", "/planning/classical/path:=/manual/path"]},
+        }
+        entries = mod.definitions(settings)
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(mod, "CONFIG", Path(directory)), \
+             mock.patch.object(mod, "definitions", return_value=entries):
+            base = next(module for module in entries if module.name == "team_controller")
+            overrides = {"team_controller": True}
+
+            def plan():
+                planned, _, effective = mod.module_plan(entries, overrides)
+                self.assertTrue(effective["team_controller"])
+                self.assertEqual(next(m for m in planned if m.name == "team_planner"),
+                                 next(m for m in entries if m.name == "team_planner"))
+                return next(module for module in planned if module.name == "team_controller")
+
+            self.assertEqual(plan(), base)
+            mod.save_autonomous_planner("/team/path")
+            selected = plan()
+            self.assertNotEqual(selected, base)
+            self.assertEqual(selected.command()[5:9],
+                             ["--ros-args", "-r", "/planning/classical/path:=/team/path", "--"])
+            self.assertEqual(selected.command()[-3:], ["--ros-args", "-r", "/team/drive:=/drive"])
+
+            mod.save_autonomous_planner("/planning/classical/path")
+            self.assertEqual(plan().command()[7], "/planning/classical/path:=/planning/classical/path")
+            mod.save_autonomous_planner("")
+            self.assertEqual(plan(), base)
+
     def test_noise_settings_persist_independently_and_reject_invalid_values(self):
         with tempfile.TemporaryDirectory() as directory, \
              mock.patch.dict("os.environ", {"XDG_CONFIG_HOME": directory}):
