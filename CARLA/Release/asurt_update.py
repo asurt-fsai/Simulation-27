@@ -681,12 +681,26 @@ def verify_installation(candidate, settings, cuda_root):
                             ASURT_RELEASE_CUDA_ROOT=str(cuda_root) if cuda_root else ''))
 
 
+def ensure_windows_directx(stack):
+    launch = stack / "Simulation/CARLA/Launchers"
+    sys.path.insert(0, str(launch))
+    try:
+        from windows_interop import powershell_exe
+    finally:
+        sys.path.pop(0)
+    script = subprocess.check_output(["wslpath", "-w", launch / "windows-directx.ps1"], text=True).strip()
+    result = subprocess.run([powershell_exe(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                             "-File", script, "-Install"])
+    if result.returncode:
+        raise RuntimeError("Windows DirectX prerequisites could not be installed. See the setup message above.")
+
+
 def launcher_matches(installation, stack, *, relocated=True):
     launch = "Simulation/CARLA/Launchers"
     bridge = "Simulation/CARLA/Bridge/Carla_ASU_Bridge/install/carla_telemetry/lib/python3.10/site-packages/carla_telemetry"
     paths = ("bin/asurt", f"{launch}/session.py", f"{launch}/world_selection.py", f"{launch}/weather_grip.py",
              f"{launch}/road_weather.py", f"{launch}/windows_interop.py", f"{launch}/windows-server.ps1",
-             f"{launch}/process_ownership.py",
+             f"{launch}/windows-directx.ps1", f"{launch}/process_ownership.py",
              f"{launch}/ros-parity-env.sh", f"{launch}/release_update.py", f"{bridge}/manual_control.py")
     try:
         for name in paths:
@@ -1085,6 +1099,8 @@ def main():
             ensure_artifact(wsl_asset, args, cache, wsl_runtime, "WSLg simulator", shipping=SHIP["linux"])
         if patch_asset:
             stack = stack_with_patch(stack, patch, repair=stack_repaired or patch_repaired)
+        if args.platform == "windows" and not args.fixture:
+            ensure_windows_directx(stack)
         cuda_root = None if args.fixture else prepare_inference(root, stack)
         installation = make_root(args, root, manifest, runtime, stack, cuda_root, wsl_runtime)
         enable_dynamic_prop_sensor_trace(runtime / "WindowsNoEditor" if args.platform == "windows" else runtime)

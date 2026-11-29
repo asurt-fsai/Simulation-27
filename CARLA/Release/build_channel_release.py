@@ -165,7 +165,7 @@ def main():
         patch, ("bin/asurt", f"{launch}/session.py", f"{launch}/world_selection.py",
                 f"{launch}/map_packs.py", f"{launch}/ros-parity-env.sh", f"{launch}/release_update.py",
                 f"{launch}/weather_grip.py", f"{launch}/road_weather.py", f"{launch}/windows_interop.py",
-                f"{launch}/windows-server.ps1", f"{launch}/process_ownership.py",
+                f"{launch}/windows-server.ps1", f"{launch}/windows-directx.ps1", f"{launch}/process_ownership.py",
                 "tools/RViz/modules.conf", "retired-modules.json", "libexec/asurt-fs26/control_pair",
                 "libexec/asurt-fs26/classical_goal"))
     if args.bridge_binary:

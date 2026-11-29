@@ -194,7 +194,8 @@ def adapt_launchers(source, stack):
     copy(HERE / "asurt", stack / "bin/asurt")
     copy(HERE / "dev-build", stack / "bin/dev-build")
     (stack / "bin/asurt").chmod(0o755)
-    copy(HERE / "windows-server.ps1", launch / "windows-server.ps1")
+    for name in ("windows-server.ps1", "windows-directx.ps1"):
+        copy(HERE / name, launch / name)
     copy(HERE / "novnc_viewer.py", launch / "novnc_viewer.py")
     command = (source / "session.py").read_text()
     command = command.replace('ROOT = Path.home() / "ASURT"', 'ROOT = Path(os.environ["ASURT_ROOT"])')

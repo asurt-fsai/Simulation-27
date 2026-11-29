@@ -8,6 +8,7 @@ $ErrorActionPreference='Stop'
 $exe=(Resolve-Path -LiteralPath (Join-Path $Runtime 'WindowsNoEditor/CarlaUE4/Binaries/Win64/CarlaUE4-Win64-Shipping.exe')).ProviderPath
 if ($Action -eq 'start') {
     if ($Map -notmatch '^/Game/(?:[A-Za-z0-9_]+/)+[A-Za-z0-9_]+$') { throw 'Invalid map package path.' }
+    & (Join-Path $PSScriptRoot 'windows-directx.ps1')
     if (Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object LocalPort -in 2100,2101,2102) {
         throw 'CARLA ports 2100–2102 are in use.'
     }
