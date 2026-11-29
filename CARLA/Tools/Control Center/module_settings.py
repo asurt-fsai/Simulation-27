@@ -199,7 +199,7 @@ class ModuleSettings:
     def fill(self, values, selected, *, editable):
         self.selected = selected
         self.editable = editable
-        self.pending_github = values.get("github")
+        self.pending_import = {kind: values[kind] for kind in ("github", "zip") if values.get(kind)}
         for key, variable in self.variables.items():
             variable.set(values.get(key, ""))
             self.entries[key].configure(state="normal" if editable else "readonly")
@@ -208,7 +208,7 @@ class ModuleSettings:
     def update_actions(self):
         stock = self.stock(self.selected)
         configured = self.sources.get(self.selected, {}).get("binary")
-        buildable = bool(self.pending_github or ((stock or configured) and (module_control.ROOT / "bin/dev-build").is_file()))
+        buildable = bool(self.pending_import or ((stock or configured) and (module_control.ROOT / "bin/dev-build").is_file()))
         enabled = {
             "Add module": True, "Update module": bool(self.selected), "Save": self.editable,
             "Use bundled build": bool(stock), "Remove module": bool(self.selected), "Build": buildable,
@@ -231,7 +231,7 @@ class ModuleSettings:
             choice = value
             dialog.destroy()
 
-        for label in ("Manually", "GitHub link", "Cancel"):
+        for label in ("Manually", "GitHub link", "ZIP file", "Cancel"):
             ttk.Button(panel, text=label, command=lambda value=label: select(value)).pack(side="left", padx=4)
         dialog.grab_set()
         self.window.wait_window(dialog)
@@ -246,6 +246,8 @@ class ModuleSettings:
             self.entries["id"].focus_set()
         elif method == "GitHub link":
             self.github(None)
+        elif method == "ZIP file":
+            self.choose_zip(None)
 
     def update(self):
         name = self.selected
@@ -255,6 +257,8 @@ class ModuleSettings:
             self.entries["id"].focus_set()
         elif method == "GitHub link":
             self.github(name)
+        elif method == "ZIP file":
+            self.choose_zip(name)
 
     def browse(self, key):
         if not self.editable or self.busy:
@@ -295,13 +299,15 @@ class ModuleSettings:
         values.update(revision=time.time_ns(), edited=True)
         if stock and stock.name != name:
             values["bundled_id"] = stock.name
-        if self.pending_github and values["binary"]:
-            values["github"] = self.pending_github
         previous_settings = self.sources.get(previous, {})
         if values["binary"] == previous_settings.get("binary"):
             for field in ("source", "standalone"):
                 if field in previous_settings:
                     values[field] = previous_settings[field]
+        if values["binary"]:
+            values.update(self.pending_import)
+            if "zip" in self.pending_import:
+                values["standalone"] = True
         sources = self.sources.copy()
         rename = (previous, name) if previous and previous != name else None
         if rename:
@@ -345,11 +351,12 @@ class ModuleSettings:
     def source_folder(self):
         name = self.selected
         settings = self.sources.get(name, {})
-        git = self.pending_github or settings.get("github")
-        if git:
-            repo = Path(git["source"])
-            package = Path(git.get("package_source", repo))
-            return package if package.is_dir() else repo
+        imported = (self.pending_import.get("github") or self.pending_import.get("zip")
+                    or settings.get("github") or settings.get("zip"))
+        if imported:
+            source = Path(imported["source"])
+            package = Path(imported.get("package_source", source))
+            return package if package.is_dir() else source
         if settings.get("source"):
             folder = Path(settings["source"])
             if folder.is_dir():
@@ -423,10 +430,37 @@ class ModuleSettings:
             "Fetching source, checking dependencies and building…", log,
             lambda: github_modules.import_module(module_control.ROOT, self.workspace, value, log, previous,
                                                  rebuild=rebuild),
-            lambda result: self.review_github(name, result, log, rebuild=rebuild),
+            lambda result: self.review_import(name, result, log, "github", rebuild=rebuild),
         )
 
-    def review_github(self, name, result, log, *, rebuild):
+    def choose_zip(self, name):
+        initial = Path.home() / "Downloads"
+        windows_users = Path("/mnt/c/Users")
+        if (os.environ.get("WSL_DISTRO_NAME") or os.environ.get("WSL_INTEROP")) and windows_users.is_dir():
+            initial = windows_users
+        archive = filedialog.askopenfilename(
+            parent=self.window, title="Choose module ZIP file",
+            initialdir=initial if initial.is_dir() else self.workspace,
+            filetypes=[("ZIP archives", ("*.zip", "*.ZIP"))],
+        )
+        if archive:
+            self.build_zip(name, archive)
+
+    def build_zip(self, name, archive=None):
+        rebuild = archive is None
+        previous = self.pending_import.get("zip") if rebuild else None
+        log_dir = self.workspace / "build" / "zip"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log = log_dir / f"build-{time.time_ns()}.log"
+        status = ("Checking dependencies and building…" if rebuild
+                  else "Extracting ZIP, checking dependencies and building…")
+        self.background(
+            status, log,
+            lambda: github_modules.import_zip(module_control.ROOT, self.workspace, archive, log, previous=previous),
+            lambda result: self.review_import(name, result, log, "zip", rebuild=rebuild),
+        )
+
+    def review_import(self, name, result, log, source_kind, *, rebuild):
         executables = result["executables"]
         existing = self.form_values(name) if name else {}
         old_binary = Path(existing.get("binary", ""))
@@ -455,8 +489,8 @@ class ModuleSettings:
             fields["drive_topic"] = fields.get("drive_topic") or "/drive"
             if not fields.get("arguments"):
                 fields["arguments"] = "--ros-args -p use_sim_time:=true"
-        fields.update(binary=str(binary), setup=str(result["setup"]),
-                      github=dict(result["github"], package_source=str(folder)))
+        fields.update(binary=str(binary), setup=str(result["setup"]))
+        fields[source_kind] = dict(result[source_kind], package_source=str(folder))
         if name is None:
             self.list.selection_clear(0, "end")
         self.fill(fields, name, editable=True)
@@ -492,9 +526,11 @@ class ModuleSettings:
 
     def build(self):
         stock = self.stock(self.selected)
-        if self.pending_github:
-            git = self.pending_github.copy()
+        if git := self.pending_import.get("github"):
             self.build_github(self.selected, git["link"], git, rebuild=True)
+            return
+        if "zip" in self.pending_import:
+            self.build_zip(self.selected)
             return
         try:
             folder = self.source_folder()

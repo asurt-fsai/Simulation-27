@@ -1,17 +1,20 @@
-"""Stage GitHub ROS builds in the editable workspace before registering them."""
+"""Stage imported ROS sources and builds in the editable workspace."""
 
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import json
 import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
 from urllib.parse import quote, unquote, urlsplit
 from urllib.request import urlopen
+import zipfile
+import zlib
 
 
 @dataclass(frozen=True)
@@ -236,7 +239,7 @@ def prepare_build(prefix, checkout, build, steps, metadata, env, log):
     compatibility_project = None
     replacement = None
     for attempt in (build, build / "prepare-retry"):
-        # Preserve the Git checkout and never retry using partial build outputs.
+        # Preserve the imported source and never retry using partial build outputs.
         staged = attempt / "source"
         shutil.copytree(checkout, staged, symlinks=True)
         dependency_prefix = attempt / "dependencies"
@@ -273,7 +276,7 @@ def prepare_build(prefix, checkout, build, steps, metadata, env, log):
 
 def install_ros_dependencies(prefix, source, output, env, log):
     if not shutil.which("rosdep"):
-        raise RuntimeError("Install python3-rosdep using the ASURT installer before building GitHub modules.")
+        raise RuntimeError("Install python3-rosdep using the ASURT installer before building imported modules.")
     ros_home = Path(env.get("ROS_HOME", Path.home() / ".ros"))
     if not (ros_home / "rosdep/sources.cache/index").is_file():
         if not env.get("ROSDEP_SOURCE_PATH") and not Path("/etc/ros/rosdep/sources.list.d/20-default.list").is_file():
@@ -376,7 +379,7 @@ def workspace_build(root, workspace, checkout_source, source, name, log):
     env["PIP_TARGET"] = str(python_packages)
     # The launcher resets PYTHONPATH before it sources the ROS underlay.
     prefix += ["bash", "-c", 'export PYTHONPATH="$1${PYTHONPATH:+:$PYTHONPATH}"; shift; exec "$@"',
-               "asurt-github-module", str(python_packages)]
+               "asurt-module-build", str(python_packages)]
     requirements = []
     for folder, metadata in metadata_by_folder.items():
         filename = metadata.get("requirements", "requirements.txt")
@@ -454,6 +457,70 @@ def import_module(root, workspace, value, log_path, previous=None, *, rebuild=Fa
         "setup": setup, "executables": executables, "changes": changes,
         "github": {"link": link.page, "source": str(source), "commit": commit,
                    "subpath": str(selected.relative_to(source.resolve()))},
+    }
+
+
+def extract_zip(archive, parent):
+    with tempfile.TemporaryDirectory(prefix=".extract-", dir=parent) as directory:
+        extracted = Path(directory) / "contents"
+        extracted.mkdir()
+        try:
+            with zipfile.ZipFile(archive) as bundle:
+                for member in bundle.infolist():
+                    name = member.orig_filename
+                    path = PurePosixPath(name)
+                    if (path.is_absolute() or ".." in path.parts or "\\" in name or "\0" in name
+                            or any(":" in part for part in path.parts)):
+                        raise ValueError(f"Invalid path in ZIP archive: {name!r}")
+                    if not path.parts or path.parts[0] == "__MACOSX" or ".git" in path.parts or path.name == ".DS_Store":
+                        continue
+                    mode = member.external_attr >> 16 if member.create_system == 3 else 0
+                    kind = stat.S_IFDIR if member.is_dir() else stat.S_IFREG
+                    if stat.S_IFMT(mode) not in (0, kind):
+                        raise ValueError(f"ZIP archive contains a link or unsupported file type: {name!r}")
+                    target = extracted.joinpath(*path.parts)
+                    if member.is_dir():
+                        target.mkdir(parents=True, exist_ok=True)
+                        continue
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with bundle.open(member) as data, target.open("xb") as output:
+                        shutil.copyfileobj(data, output)
+                    # ZIPs made on Linux may carry executable bits for scripts.
+                    if mode & 0o111:
+                        target.chmod(target.stat().st_mode | (mode & 0o111))
+        except (zipfile.BadZipFile, zlib.error) as error:
+            raise ValueError(f"Could not read ZIP archive {archive.name}: {error}") from error
+
+        entries = list(extracted.iterdir())
+        if not entries:
+            raise ValueError(f"ZIP archive {archive.name} is empty.")
+        # Downloads often wrap the project in a single top-level folder.
+        project = entries[0] if len(entries) == 1 and entries[0].is_dir() else extracted
+        source = Path(tempfile.mkdtemp(prefix="import-", dir=parent)) / "source"
+        project.rename(source)
+        return source
+
+
+def import_zip(root, workspace, archive, log_path, *, previous=None):
+    with log_path.open("w", encoding="utf-8") as log:
+        if previous:
+            source = Path(previous["source"])
+            filename = previous["filename"]
+            if not source.is_dir():
+                raise ValueError("The extracted source folder is missing. Choose the ZIP again in Update module.")
+        else:
+            archive = Path(archive)
+            filename = archive.name
+            name = re.sub(r"[^A-Za-z0-9_.-]+", "-", archive.stem).strip(".-")[:80] or "module"
+            parent = workspace / "Modules" / "ZIP" / name
+            parent.mkdir(parents=True, exist_ok=True)
+            log.write(f"Extracting {archive}\n")
+            log.flush()
+            source = extract_zip(archive, parent)
+        setup, executables = workspace_build(root, workspace, source, source.resolve(), filename, log)
+    return {
+        "setup": setup, "executables": executables, "changes": "",
+        "zip": {"filename": filename, "source": str(source)},
     }
 
 
