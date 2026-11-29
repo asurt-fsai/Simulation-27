@@ -45,7 +45,7 @@ if [[ "$package" == lego_loam_sr ]]; then
     gtsam="$ASURT_ROOT/Simulation/Systems/SLAM/ThirdParty/gtsam-prefix/opt/ros/humble"
     export CMAKE_PREFIX_PATH="$gtsam:${CMAKE_PREFIX_PATH:-}"
 fi
-packages=$(colcon list --base-paths "${base_paths[@]}" --names-only)
+packages=$(colcon --log-base "$output/log" list --base-paths "${base_paths[@]}" --names-only)
 if ! grep -Fxq "$package" <<< "$packages"; then
     echo "Source for ROS package $package was not found under ${selected_source:-$systems}." >&2
     exit 2

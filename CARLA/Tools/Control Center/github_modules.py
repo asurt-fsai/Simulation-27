@@ -354,7 +354,8 @@ def workspace_build(root, workspace, checkout_source, source, name, log):
     prefix = ["bash", str(launcher), "exec"] if launcher.is_file() else []
     env = dict(os.environ, ASURT_ROOT=str(root), ASURT_WORKSPACE=str(workspace))
     env.setdefault("CMAKE_BUILD_PARALLEL_LEVEL", str(min(4, os.cpu_count() or 1)))
-    listing = run_command([*prefix, "colcon", "list", "--base-paths", str(source)], log, env=env)
+    listing = run_command([*prefix, "colcon", "--log-base", str(build / "log"), "list",
+                           "--base-paths", str(source)], log, env=env)
     packages = {}
     for line in listing.splitlines():
         fields = line.split("\t")
