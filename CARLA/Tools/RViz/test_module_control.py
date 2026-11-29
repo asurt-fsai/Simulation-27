@@ -171,6 +171,44 @@ class ModuleSwitchTests(unittest.TestCase):
             mod.save_autonomous_planner("")
             self.assertEqual(plan(), base)
 
+    def test_automatic_local_controller_waits_for_an_observed_planner(self):
+        settings = {
+            "team_planner": {"binary": "/tmp/team/planner", "label": "Team planner",
+                             "group": "Planning", "topic": "/team/path"},
+            "team_controller": {"binary": "/tmp/team/controller", "label": "Team controller",
+                                "group": "Control", "topic": "", "drive_topic": "/drive",
+                                "planner_input_topic": "/team/reference"},
+        }
+        entries = mod.definitions(settings)
+        overrides = {"team_controller": True, "team_planner": True}
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(mod, "CONFIG", Path(directory)), \
+             mock.patch.object(mod, "definitions", return_value=entries):
+            detect = mock.Mock(return_value="")
+            planned, desired, effective = mod.module_plan(entries, overrides, automatic_planner=detect)
+            self.assertTrue(desired["team_controller"])
+            self.assertFalse(effective["team_controller"])
+            self.assertTrue(effective["team_planner"])
+            self.assertIn("/team/path", detect.call_args.args[0])
+            self.assertNotIn("/planning/goal_pose/path", detect.call_args.args[0])
+
+            detect.return_value = "/team/path"
+            started, _, effective = mod.module_plan(entries, overrides, automatic_planner=detect)
+            self.assertTrue(effective["team_controller"])
+            controller = next(module for module in started if module.name == "team_controller")
+            self.assertEqual(controller.command()[7], "/team/reference:=/team/path")
+            self.assertNotEqual(started, planned)
+
+            detect.return_value = "/unknown/path"
+            _, _, effective = mod.module_plan(entries, overrides, automatic_planner=detect)
+            self.assertFalse(effective["team_controller"])
+
+            mod.save_autonomous_planner("/planning/classical/path")
+            explicit, _, effective = mod.module_plan(entries, overrides, automatic_planner=detect)
+            self.assertTrue(effective["team_controller"])
+            self.assertEqual(next(m for m in explicit if m.name == "team_controller").planner_topic,
+                             "/planning/classical/path")
+            detect.assert_called_with(())
+
     def test_noise_settings_persist_independently_and_reject_invalid_values(self):
         with tempfile.TemporaryDirectory() as directory, \
              mock.patch.dict("os.environ", {"XDG_CONFIG_HOME": directory}):

@@ -382,7 +382,24 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
 
         sys.path.insert(0, str(TOOLS / "RViz"))
         from module_control import CONFIG, module_plan
-        from managed_modules import ManagedModules
+        from managed_modules import ManagedModules, PlannerActivity
+
+        planner_activity = PlannerActivity(domain)
+        locks.callback(planner_activity.close)
+        planner_error = None
+
+        def select_automatic_planner(topics):
+            nonlocal planner_error
+            try:
+                topic = planner_activity.select(topics)
+                planner_error = None
+                return topic
+            except (ImportError, OSError, RuntimeError, ValueError) as exc:
+                planner_activity.close()
+                if str(exc) != planner_error:
+                    planner_error = str(exc)
+                    print(f"Automatic planner discovery failed: {exc}", flush=True)
+                return ""
 
         modules, _, enabled = module_plan()
         module_names = {module.name for module in modules}
@@ -639,7 +656,7 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
                                 weather_error = str(exc)
                                 print(f"Road weather grip update failed: {exc}", flush=True)
                         try:
-                            latest_modules, _, updated = module_plan()
+                            latest_modules, _, updated = module_plan(automatic_planner=select_automatic_planner)
                             managed.reconfigure(latest_modules)
                             module_names = {module.name for module in latest_modules}
                             enabled = updated
