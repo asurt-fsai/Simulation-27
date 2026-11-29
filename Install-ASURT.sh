@@ -148,7 +148,7 @@ if [[ "$skip_dependencies" == false ]]; then
     bootstrap_packages=(python3 curl ca-certificates)
     if [[ "$standalone" == true ]]; then
         bootstrap_packages+=(libvulkan1 mesa-vulkan-drivers libglu1-mesa libx11-6 libxext6 libxrandr2
-            libxcursor1 libxi6 libxss1 libxxf86vm1 libxkbcommon0)
+            libxcursor1 libxi6 libxss1 libxxf86vm1 libxkbcommon0 xdg-user-dirs)
     fi
     if [[ -z "$manifest" && "$public" == false ]]; then bootstrap_packages+=(gh); fi
     for name in "${bootstrap_packages[@]}"; do
