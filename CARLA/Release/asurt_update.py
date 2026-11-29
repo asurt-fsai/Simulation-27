@@ -22,6 +22,7 @@ import zipfile
 
 NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]*")
 SHA = re.compile(r"[a-f0-9]{64}")
+INSTALLATION = re.compile(r"(?:linux|windows)-([a-f0-9]{16})-[a-f0-9]{16}(?:-wslg-[a-f0-9]{16})?")
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 PRODUCTION_REPOSITORY = "asurt-fsai/Simulation-27"
 LEGACY_REPOSITORY = "hassanradwannn/ASURTSIM"
@@ -764,8 +765,7 @@ def make_root(args, root, manifest, runtime, stack_dir, cuda_root, wsl_runtime=N
 
 
 def stack_with_patch(base, patch, *, repair=False):
-    key = hashlib.sha256(f"{base.name}:{patch.name}".encode()).hexdigest()
-    target = base.parent / key
+    target = base.parent / patched_stack_key(base.name, patch.name)
     if target.is_dir() and not repair and launcher_matches(target, patch, relocated=False):
         return target
     with tempfile.TemporaryDirectory(dir=base.parent) as temporary:
@@ -776,6 +776,103 @@ def stack_with_patch(base, patch, *, repair=False):
         (stage / "Simulation/CARLA/Launchers/tools-launcher.py").unlink(missing_ok=True)
         replace_directory(stage, target)
     return target
+
+
+def patched_stack_key(base, patch):
+    return hashlib.sha256(f"{base}:{patch}".encode()).hexdigest()
+
+
+def referenced_release_paths(root, candidates):
+    config = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "asurt"
+    names = {os.fsencode(path.relative_to(root)): path for path in candidates}
+    if not names:
+        return set()
+    pattern = re.compile(b"|".join(re.escape(name) for name in sorted(names, key=len, reverse=True)))
+    references = set()
+    for name in ("tool-paths.json", "module-sources.json"):
+        try:
+            settings = read_json(str(config / name))
+        except FileNotFoundError:
+            continue
+        if not isinstance(settings, dict):
+            raise ValueError(f"Expected an object in {config / name}")
+        references.update(pattern.findall(os.fsencode(json.dumps(settings, ensure_ascii=False))))
+        if name == "tool-paths.json":
+            paths = settings.values()
+        else:
+            paths = (entry.get(key) for entry in settings.values() if isinstance(entry, dict)
+                     for key in ("binary", "setup", "source"))
+        for value in paths:
+            if isinstance(value, str) and value:
+                try:
+                    path = (root / "workspace" / Path(value).expanduser()).resolve()
+                except (OSError, RuntimeError):
+                    continue
+                references.update(pattern.findall(os.fsencode(path)))
+    for process in Path("/proc").iterdir():
+        try:
+            if not process.name.isdecimal() or process.stat().st_uid != os.getuid():
+                continue
+            for name in ("cmdline", "environ", "cwd", "exe"):
+                entry = process / name
+                try:
+                    data = os.fsencode(entry.readlink()) if name in ("cwd", "exe") else entry.read_bytes()
+                except OSError:
+                    continue
+                references.update(pattern.findall(data))
+        except OSError:
+            continue
+    return {names[name] for name in references}
+
+
+def superseded_release_paths(root, installation, previous=None, *, assets=()):
+    """List only installer-owned directories outside the active and rollback releases."""
+    if not (root / "current").is_symlink() or (root / "current").resolve() != installation:
+        return []
+
+    directories = {}
+    for name, pattern in (("installations", INSTALLATION), ("stacks", SHA), ("stack-patches", SHA)):
+        parent = root / name
+        directories[name] = {
+            path for path in parent.iterdir()
+            if pattern.fullmatch(path.name) and not path.is_symlink() and path.is_dir()
+            and (path / "bin/asurt").is_file()
+            and (name != "installations" or (path / ".asurt-platform").is_file())
+        } if parent.is_dir() and not parent.is_symlink() else set()
+
+    installations, stacks, patches = (directories[name] for name in ("installations", "stacks", "stack-patches"))
+    if installation not in installations:
+        return []
+    older = installations - {installation}
+    if previous not in older:
+        previous = max(older, key=lambda path: (path.stat().st_mtime_ns, path.name), default=None)
+    keep = {installation, previous, *assets}
+    keep.update(referenced_release_paths(root, installations | stacks | patches))
+    for path in installations & keep:
+        prefix = INSTALLATION.fullmatch(path.name)[1]
+        keep.update(stack for stack in stacks if stack.name.startswith(prefix))
+    retained_keys = {path.name for path in stacks & keep}
+    for patch in patches:
+        for base in stacks:
+            if patched_stack_key(base.name, patch.name) in retained_keys:
+                keep.update((base, patch))
+    return [path for group in (installations, stacks, patches) for path in sorted(group - keep)]
+
+
+def prune_old_release_stacks(root, installation, previous=None, *, assets=()):
+    try:
+        superseded = superseded_release_paths(root, installation, previous, assets=assets)
+    except (OSError, ValueError) as error:
+        print(f"Could not check for superseded ASURT stacks: {error}", file=sys.stderr)
+        return
+    for path in superseded:
+        try:
+            if path.is_symlink() or path.resolve() != path:
+                continue
+            print(f"Removing superseded ASURT copy {path.relative_to(root)}…", flush=True)
+            shutil.rmtree(path)
+        except OSError as error:
+            print(f"Could not remove superseded ASURT copy {path}: {error}", file=sys.stderr)
 
 
 def ask(label, policy):
@@ -1085,12 +1182,14 @@ def main():
         runtime_root = args.windows_root.resolve() if args.windows_root else root
         runtime = runtime_root / "runtimes" / runtime_asset["sha256"]
         stack = root / "stacks" / stack_asset["sha256"]
+        stack_assets = [stack]
         cache = root / "cache"
         ensure_artifact(runtime_asset, args, cache, runtime, "Simulator", shipping=SHIP[args.platform])
         stack_repaired = ensure_artifact(stack_asset, args, cache, stack, "Modules and tools")
         patch_asset = manifest.get("stack_patch")
         if patch_asset:
             patch = root / "stack-patches" / patch_asset["sha256"]
+            stack_assets.append(patch)
             patch_repaired = ensure_artifact(patch_asset, args, cache, patch, "Editable workspace update")
         wsl_runtime = None
         if args.with_wsl_runtime:
@@ -1130,6 +1229,7 @@ def main():
         prune_replaced_runtime(cache, runtime, runtime_asset, previous, installation, args.platform)
         if wsl_runtime:
             prune_replaced_runtime(cache, wsl_runtime, wsl_asset, previous, installation, "linux")
+        prune_old_release_stacks(root, installation, previous, assets=stack_assets)
         if args.platform == "linux" and not args.no_shortcuts:
             linux_shortcuts(root)
     print(f"ASURT is ready at {root}.")

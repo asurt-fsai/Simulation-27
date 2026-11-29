@@ -129,6 +129,51 @@ class ReleaseUpdateTest(unittest.TestCase):
             asurt_update.prune_replaced_runtime(cache, runtime, asset, previous, updated, "windows")
             prune.assert_called_once_with(cache, runtime, asset)
 
+    def test_stack_cleanup_keeps_rollback_references_and_workspace(self):
+        root = self.root
+
+        def packaged(group, name):
+            path = root / group / name
+            (path / "bin").mkdir(parents=True)
+            (path / "bin/asurt").touch()
+            return path
+
+        base = packaged("stacks", "a" * 64)
+
+        def release(digit):
+            overlay = packaged("stack-patches", digit * 64)
+            stack = packaged("stacks", asurt_update.patched_stack_key(base.name, overlay.name))
+            installation = packaged("installations", f"windows-{stack.name[:16]}-{'f' * 16}")
+            (installation / ".asurt-platform").write_text("windows\n")
+            return installation, stack, overlay
+
+        active, rollback, obsolete, configured, running = (release(str(index)) for index in range(1, 6))
+        (root / "current").symlink_to(active[0], target_is_directory=True)
+        workspace = root / "workspace"
+        workspace.mkdir()
+        (workspace / "local.py").touch()
+        (obsolete[0] / "tools").symlink_to(workspace, target_is_directory=True)
+        extra = root / "installations/workspace"
+        extra.mkdir()
+        alias = root / "stacks" / ("b" * 64)
+        alias.symlink_to(workspace, target_is_directory=True)
+        config = root / "config/asurt"
+        config.mkdir(parents=True)
+        (workspace / "local-tool").symlink_to(configured[0] / "bin/asurt")
+        (config / "tool-paths.json").write_text(json.dumps({"manager": "local-tool"}))
+
+        with subprocess.Popen(["sleep", "30"], cwd=running[0]) as process, \
+             patch.dict(os.environ, XDG_CONFIG_HOME=str(config.parent)):
+            try:
+                self.assertEqual(asurt_update.superseded_release_paths(root, active[0], rollback[0]), list(obsolete))
+                asurt_update.prune_old_release_stacks(root, active[0], rollback[0])
+            finally:
+                process.terminate()
+        self.assertTrue(all(path.is_dir() for path in (*active, *rollback, *configured, *running, base, extra)))
+        self.assertTrue(all(not path.exists() for path in obsolete))
+        self.assertTrue((workspace / "local.py").is_file())
+        self.assertTrue(alias.is_symlink())
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

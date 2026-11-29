@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+import hashlib
 import json
 import os
 import re
@@ -13,8 +14,20 @@ import tempfile
 import time
 from urllib.parse import quote, unquote, urlsplit
 from urllib.request import urlopen
+import xml.etree.ElementTree as ET
 import zipfile
 import zlib
+
+
+ROSDEP_TYPES = ("build", "build_export", "buildtool", "buildtool_export", "exec")
+EUFS_MSGS_REVISION = "d9eaac3f7f85a11ff186e33ef28099d27314a646"
+# This package is distributed as ROS source by EUFS rather than through rosdep.
+ROS_SOURCE_ARCHIVES = {
+    "eufs_msgs": (
+        f"https://gitlab.com/eufs/public/eufs_msgs/-/archive/{EUFS_MSGS_REVISION}/eufs_msgs-{EUFS_MSGS_REVISION}.zip",
+        "2ab6cc219f037cf508a258e9d5ce9fc874fc58dc9d05ec33c943988340afb1d8",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -274,7 +287,120 @@ def prepare_build(prefix, checkout, build, steps, metadata, env, log):
                     raise
 
 
-def install_ros_dependencies(prefix, source, output, env, log):
+def discover_ros_packages(prefix, source, log_dir, env, log):
+    listing = run_command([*prefix, "colcon", "--log-base", str(log_dir), "list",
+                           "--base-paths", str(source)], log, env=env)
+    packages = {}
+    for line in listing.splitlines():
+        fields = line.split("\t")
+        if len(fields) != 3:
+            continue
+        package, path, kind = fields
+        if kind.startswith("(ros.") and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", package):
+            candidate = Path(path).resolve()
+            if candidate.is_relative_to(source.resolve()):
+                if package in packages and packages[package] != candidate:
+                    raise ValueError(f"Multiple ROS source folders declare package {package}.")
+                packages[package] = candidate
+    return packages
+
+
+def repository_packages(prefix, metadata_by_folder, build, env, log):
+    manifests = {}
+    for folder, metadata in metadata_by_folder.items():
+        filename = metadata.get("ros_repositories", "dependencies.repos")
+        manifest = child_path(folder, filename)
+        if manifest.is_file():
+            manifests[manifest] = None
+        elif "ros_repositories" in metadata:
+            raise ValueError(f"The module's ROS repositories file does not exist: {manifest}")
+    if not manifests:
+        return {}
+    if not shutil.which("vcs"):
+        raise RuntimeError("Install python3-vcstool using the ASURT installer to import ROS source repositories.")
+
+    import yaml
+    packages = {}
+    for index, manifest in enumerate(manifests, start=1):
+        try:
+            configuration = yaml.safe_load(manifest.read_text(encoding="utf-8"))
+        except yaml.YAMLError as error:
+            raise ValueError(f"Invalid ROS repositories file {manifest}: {error}") from error
+        repositories = configuration.get("repositories") if isinstance(configuration, dict) else None
+        if not isinstance(repositories, dict):
+            raise ValueError(f"Expected a ROS repositories mapping in {manifest}.")
+        directories = set()
+        for name, entry in repositories.items():
+            path = PurePosixPath(name) if isinstance(name, str) else PurePosixPath()
+            if (not path.parts or path.is_absolute() or ".." in path.parts or "\\" in str(path)
+                    or "\0" in str(path) or path in directories or not isinstance(entry, dict)
+                    or entry.get("type") != "git"):
+                raise ValueError(f"Expected a Git repository at a relative folder in {manifest}: {name!r}")
+            directories.add(path)
+        if any(directories.intersection(path.parents) for path in directories):
+            raise ValueError(f"ROS repositories cannot be nested inside one another in {manifest}.")
+        if not repositories:
+            continue
+        directory = build / "repositories" / str(index)
+        directory.mkdir(parents=True)
+        log.write(f"Importing ROS repositories from {manifest}\n")
+        log.flush()
+        run_command(["vcs", "import", "--input", str(manifest), "--recursive", str(directory)],
+                    log, env=dict(env, GIT_TERMINAL_PROMPT="0"), timeout=600, capture=False)
+        for name, folder in discover_ros_packages(prefix, directory, build / "log", env, log).items():
+            if name in packages:
+                raise ValueError(f"Multiple ROS repositories provide package {name}.")
+            packages[name] = folder
+    return packages
+
+
+def declared_ros_dependencies(folders, env):
+    tags = {"depend", "run_depend", *(f"{kind}_depend" for kind in ROSDEP_TYPES)}
+    requested = set()
+    for folder in folders:
+        for element in ET.parse(folder / "package.xml").getroot():
+            name = (element.text or "").strip()
+            if element.tag not in tags or not name:
+                continue
+            if condition := element.get("condition"):
+                from catkin_pkg.condition import evaluate_condition
+                context = dict(env, ROS_VERSION="2", ROS_DISTRO="humble", ROS_PYTHON_VERSION="3")
+                if not evaluate_condition(condition, context):
+                    continue
+            requested.add(name)
+    return requested
+
+
+def ros_source_dependencies(prefix, packages, build, env, log, *, repositories=None):
+    repositories = repositories or {}
+    requested = declared_ros_dependencies(packages.values(), env)
+    sources = {}
+    while missing := (requested & repositories.keys()) - packages.keys() - sources.keys():
+        selected = {name: repositories[name] for name in sorted(missing)}
+        sources.update(selected)
+        requested.update(declared_ros_dependencies(selected.values(), env))
+    requested = (requested & ROS_SOURCE_ARCHIVES.keys()) - packages.keys() - sources.keys()
+    if not requested:
+        return sources
+    probe = ("from ament_index_python.packages import get_packages_with_prefixes; "
+             "import sys; packages = get_packages_with_prefixes(); "
+             "print(*[name for name in sys.argv[1:] if name in packages], sep='\\n')")
+    installed = run_command([*prefix, "/usr/bin/python3", "-c", probe, *sorted(requested)], log, env=env)
+    for name in sorted(requested - set(installed.splitlines())):
+        url, checksum = ROS_SOURCE_ARCHIVES[name]
+        log.write(f"Downloading ROS source dependency {name} from {url}\n")
+        log.flush()
+        with urlopen(url, timeout=45) as response:
+            contents = response.read(1024 * 1024)
+        if hashlib.sha256(contents).hexdigest() != checksum:
+            raise ValueError(f"The downloaded ROS source archive failed verification: {name}.")
+        archive = build / f"{name}.zip"
+        archive.write_bytes(contents)
+        sources[name] = extract_zip(archive, build)
+    return sources
+
+
+def install_ros_dependencies(prefix, sources, output, env, log):
     if not shutil.which("rosdep"):
         raise RuntimeError("Install python3-rosdep using the ASURT installer before building imported modules.")
     ros_home = Path(env.get("ROS_HOME", Path.home() / ".ros"))
@@ -289,9 +415,9 @@ def install_ros_dependencies(prefix, source, output, env, log):
         run_command([*prefix, "rosdep", "update", "--rosdistro", "humble"], log, env=env, timeout=180)
 
     # ament_python is a colcon build type provided by the installed tooling.
-    options = ["--from-paths", str(source), "--ignore-src", "--rosdistro", "humble",
+    options = ["--from-paths", *map(str, sources), "--ignore-src", "--rosdistro", "humble",
                "--skip-keys", "ament_python", "--as-root", "pip:false"]
-    for kind in ("build", "build_export", "buildtool", "buildtool_export", "exec"):
+    for kind in ROSDEP_TYPES:
         options += ["-t", kind]
     command = [*prefix, "rosdep", "install", *options, "-y"]
     plan = run_command([*command, "--simulate"], log, env=env, timeout=90)
@@ -357,18 +483,7 @@ def workspace_build(root, workspace, checkout_source, source, name, log):
     prefix = ["bash", str(launcher), "exec"] if launcher.is_file() else []
     env = dict(os.environ, ASURT_ROOT=str(root), ASURT_WORKSPACE=str(workspace))
     env.setdefault("CMAKE_BUILD_PARALLEL_LEVEL", str(min(4, os.cpu_count() or 1)))
-    listing = run_command([*prefix, "colcon", "--log-base", str(build / "log"), "list",
-                           "--base-paths", str(source)], log, env=env)
-    packages = {}
-    for line in listing.splitlines():
-        fields = line.split("\t")
-        if len(fields) != 3:
-            continue
-        package, path, kind = fields
-        if kind.startswith("(ros.") and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", package):
-            candidate = Path(path).resolve()
-            if candidate.is_relative_to(source.resolve()):
-                packages[package] = candidate
+    packages = discover_ros_packages(prefix, source, build / "log", env, log)
     if not packages:
         raise ValueError(f"{name} does not contain a ROS package that colcon can build.")
     checkout_root = checkout_source.resolve()
@@ -388,7 +503,9 @@ def workspace_build(root, workspace, checkout_source, source, name, log):
             requirements.append(requirement)
         elif "requirements" in metadata and not requirement.is_file():
             raise ValueError(f"The module's requirements file does not exist: {requirement}")
-    install_ros_dependencies(prefix, source, build, env, log)
+    repositories = repository_packages(prefix, metadata_by_folder, build, env, log)
+    source_dependencies = ros_source_dependencies(prefix, packages, build, env, log, repositories=repositories)
+    install_ros_dependencies(prefix, [source, *source_dependencies.values()], build, env, log)
     if requirements:
         args = [arg for requirement in requirements for arg in ("-r", str(requirement))]
         run_command([*prefix, "/usr/bin/python3", "-m", "pip", "install", "--upgrade", *args],
@@ -415,7 +532,8 @@ def workspace_build(root, workspace, checkout_source, source, name, log):
                     overlay_paths[variable] = existing
 
     run_command([*prefix, "colcon", "--log-base", str(build / "log"), "build",
-                 "--base-paths", str(build_source), "--packages-select", *packages,
+                 "--base-paths", str(build_source), *map(str, source_dependencies.values()),
+                 "--packages-select", *packages, *source_dependencies,
                  "--build-base", str(build / "build"), "--install-base", str(install),
                  "--event-handlers", "console_direct+", "--cmake-args", "-DBUILD_TESTING=OFF"],
                 log, env=env, capture=False)
