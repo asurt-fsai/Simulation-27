@@ -401,6 +401,13 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
                     print(f"Automatic planner discovery failed: {exc}", flush=True)
                 return ""
 
+        def controller_planner_input(module):
+            process = processes.get(module.name)
+            try:
+                return planner_activity.controller_input(module, running=process is not None and process.poll() is None)
+            except (ImportError, OSError, RuntimeError, ValueError):
+                return ""
+
         modules, _, enabled = module_plan()
         module_names = {module.name for module in modules}
         if module_names & {"server", "bridge", "driving", "viewer-inhibitor"}:
@@ -656,7 +663,8 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
                                 weather_error = str(exc)
                                 print(f"Road weather grip update failed: {exc}", flush=True)
                         try:
-                            latest_modules, _, updated = module_plan(automatic_planner=select_automatic_planner)
+                            latest_modules, _, updated = module_plan(automatic_planner=select_automatic_planner,
+                                                                      controller_input=controller_planner_input)
                             managed.reconfigure(latest_modules)
                             module_names = {module.name for module in latest_modules}
                             enabled = updated

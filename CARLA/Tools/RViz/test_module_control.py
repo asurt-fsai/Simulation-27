@@ -209,6 +209,25 @@ class ModuleSwitchTests(unittest.TestCase):
                              "/planning/classical/path")
             detect.assert_called_with(())
 
+    def test_automatic_uses_a_discovered_input_for_an_unannotated_controller(self):
+        entries = mod.definitions({
+            "future_controller": {"binary": "/tmp/future/controller", "label": "Future controller",
+                                  "topic": "", "group": "Control", "drive_topic": "/drive"},
+        })
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(mod, "CONFIG", Path(directory)):
+            detect_input = mock.Mock(return_value="")
+            overrides = {"future_controller": True}
+            _, _, effective = mod.module_plan(entries, overrides, automatic_planner=lambda topics: "",
+                                               controller_input=detect_input)
+            self.assertTrue(effective["future_controller"])
+            detect_input.return_value = "/future/reference"
+            plan, _, effective = mod.module_plan(entries, overrides,
+                                                  automatic_planner=lambda topics: "/planning/classical/path",
+                                                  controller_input=detect_input)
+        self.assertTrue(effective["future_controller"])
+        controller = next(module for module in plan if module.name == "future_controller")
+        self.assertEqual(controller.command()[7], "/future/reference:=/planning/classical/path")
+
     def test_noise_settings_persist_independently_and_reject_invalid_values(self):
         with tempfile.TemporaryDirectory() as directory, \
              mock.patch.dict("os.environ", {"XDG_CONFIG_HOME": directory}):

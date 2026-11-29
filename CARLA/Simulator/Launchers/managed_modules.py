@@ -17,12 +17,16 @@ class PlannerActivity:
         self.executor = None
         self.subscriptions = {}
         self.received = {}
+        self.controller = None
+        self.previous_drivers = set()
+        self.input_candidate = None
+        self.detected_input = ""
 
     def start(self):
         from nav_msgs.msg import Path
         from rclpy.context import Context
         from rclpy.executors import SingleThreadedExecutor
-        from rclpy.node import Node
+        from rclpy.node import Node, NodeNameNonExistentError
         from rclpy.qos import QoSProfile, ReliabilityPolicy
 
         self.context = Context()
@@ -32,10 +36,62 @@ class PlannerActivity:
         self.executor.add_node(self.node)
         self.path_type = Path
         self.qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
+        self.missing_node_error = NodeNameNonExistentError
 
     def publishers(self, topic):
         return tuple(bytes(info.endpoint_gid) for info in self.node.get_publishers_info_by_topic(topic)
                      if info.topic_type == "nav_msgs/msg/Path")
+
+    def controller_input(self, module, *, running):
+        """Observe a newly launched controller before routing its reference."""
+        if self.controller == module and self.detected_input:
+            return self.detected_input
+        if self.node is None:
+            self.start()
+        drivers = [info for info in self.node.get_publishers_info_by_topic("/drive")
+                   if info.topic_type == "ackermann_msgs/msg/AckermannDriveStamped"]
+        if self.controller != module:
+            self.controller = module
+            self.detected_input = ""
+            self.input_candidate = None
+            self.previous_drivers = {bytes(info.endpoint_gid) for info in drivers}
+        if not running:
+            self.previous_drivers = {bytes(info.endpoint_gid) for info in drivers}
+            self.input_candidate = None
+            return ""
+        candidate = self.find_controller_input(module, drivers)
+        if candidate and candidate == self.input_candidate:
+            self.detected_input = candidate[1]
+        self.input_candidate = candidate
+        return self.detected_input
+
+    def find_controller_input(self, module, drivers):
+        if len(drivers) != 1 or bytes(drivers[0].endpoint_gid) in self.previous_drivers:
+            return None
+
+        node = drivers[0].node_name, drivers[0].node_namespace
+        if self.node.get_node_names_and_namespaces().count(node) != 1:
+            return None
+        try:
+            subscriptions = self.node.get_subscriber_names_and_types_by_node(*node)
+        except self.missing_node_error:
+            return None
+        paths = [topic for topic, types in subscriptions if "nav_msgs/msg/Path" in types]
+        if len(paths) != 1:
+            return None
+
+        # Existing manually configured remaps can obscure the original input.
+        topic = paths[0]
+        arguments = module.arguments
+        rules = [rule for flag, rule in zip(arguments, arguments[1:]) if flag in ("-r", "--remap")]
+        rules.extend(arg.removeprefix("--remap=") for arg in arguments if arg.startswith("--remap="))
+        sources = {rule.partition(":=")[0] for rule in rules if rule.partition(":=")[2] == topic}
+        if len(sources) > 1:
+            return None
+        native = next(iter(sources), topic)
+        if native.startswith("/") and ":" not in native and native not in ("/drive", module.drive_topic):
+            return bytes(drivers[0].endpoint_gid), native
+        return None
 
     def receive(self, topic, path):
         if len(path.poses) < 2 or not all(isfinite(p.pose.position.x) and isfinite(p.pose.position.y)

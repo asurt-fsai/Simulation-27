@@ -351,7 +351,7 @@ def saved_overrides(path=None):
         return {}
 
 
-def module_plan(entries=None, overrides=None, *, config=None, automatic_planner=None):
+def module_plan(entries=None, overrides=None, *, config=None, automatic_planner=None, controller_input=None):
     entries = definitions() if entries is None else entries
     overrides = saved_overrides() if overrides is None else overrides
     desired = {module.name: overrides.get(module.name, module.default_enabled) for module in entries}
@@ -360,10 +360,13 @@ def module_plan(entries=None, overrides=None, *, config=None, automatic_planner=
     controllers = [ids[name] for name in DRIVE_CONTROLLERS if name in ids]
     controllers.extend(module.name for module in entries if module.drive_topic and module.name not in controllers)
     controller = next((name for name in controllers if desired.get(name)), None)
-    routed = next((module for module in entries if module.name == controller and module.planner_input_topic), None)
+    driver = next((module for module in entries if module.name == controller and module.local), None)
+    planner_input = driver.planner_input_topic if driver else ""
+    if driver and not planner_input and controller_input is not None:
+        planner_input = controller_input(driver)
     planner = ""
     candidates = {}
-    if routed:
+    if planner_input:
         try:
             planner = autonomous_planner(config)
         except (OSError, ValueError):
@@ -371,12 +374,14 @@ def module_plan(entries=None, overrides=None, *, config=None, automatic_planner=
         candidates = autonomous_planners(include_explicit=bool(planner), entries=entries)
     waiting_for_planner = False
     if automatic_planner is not None:
-        observed = automatic_planner(candidates if routed and not planner else ())
-        if routed and not planner:
+        observed = automatic_planner(candidates if planner_input and not planner else ())
+        if planner_input and not planner:
             planner = observed if observed in candidates else ""
             waiting_for_planner = not planner
-    if planner and planner in candidates:
-        entries = [replace(module, planner_topic=planner) if module.name == controller else module for module in entries]
+    if planner_input:
+        selected = planner if planner in candidates else ""
+        entries = [replace(module, planner_input_topic=planner_input, planner_topic=selected)
+                   if module.name == controller else module for module in entries]
     cone_map = ids.get("slam_cone_map")
     if fake:
         entries = [
@@ -544,7 +549,7 @@ def live_states(session=None):
                   "simulator offline" if not ready else
                   running.get("error") or "starting")
         path_topic = running.get("path_topic", module.planner_topic) if pids and effective[module.name] else None
-        if (ready and effective[module.name] and module.planner_input_topic and not pids
+        if (ready and effective[module.name] and not pids
                 and running.get("path_topic") == "" and not running.get("error")):
             status = "waiting for one live planner"
         if pids and effective[module.name] and module.stock_id in AUTONOMOUS_CONTROLLERS:

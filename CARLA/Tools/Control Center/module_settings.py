@@ -125,7 +125,7 @@ class ModuleSettings:
 
         planner = ttk.LabelFrame(panel, text="Autonomous planner", padding=10)
         planner.pack(fill="x", pady=(10, 0))
-        ttk.Label(planner, text="Path source for bundled controllers and local controllers with a planner input.",
+        ttk.Label(planner, text="Path source for bundled controllers and local controllers with a detected or configured planner input.",
                   wraplength=700).pack(anchor="w")
         self.planner_choice = ttk.Combobox(planner, state="readonly", width=64)
         self.planner_choice.pack(fill="x", pady=(5, 0))
