@@ -10,6 +10,8 @@ maps=ask
 skip_dependencies=false
 with_wsl_runtime=false
 standalone=false
+compatibility=false
+no_shortcuts=false
 extra=()
 while (($#)); do
     case "$1" in
@@ -21,7 +23,8 @@ while (($#)); do
         --maps) maps=${2:?}; shift 2 ;;
         --branch) branch=${2:?}; shift 2 ;;
         --catalog) extra+=("$1" "${2:?}"); shift 2 ;;
-        --no-shortcuts|--fixture) extra+=("$1"); shift ;;
+        --no-shortcuts) no_shortcuts=true; extra+=("$1"); shift ;;
+        --fixture) extra+=("$1"); shift ;;
         --skip-dependencies) skip_dependencies=true; shift ;;
         --standalone) standalone=true; shift ;;
         --with-wsl-runtime) with_wsl_runtime=true; shift ;;
@@ -37,8 +40,9 @@ if [[ "$kernel_release" == *microsoft-standard* || "$kernel_release" == *WSL2* ]
 fi
 
 source /etc/os-release
-if [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 && "$platform" == linux && "$wsl2" == false ]]; then
-    standalone=true
+if [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 && "$platform" == linux &&
+      "$wsl2" == false && "$standalone" == false ]]; then
+    compatibility=true
 fi
 if [[ "$standalone" == true ]]; then
     if [[ "$platform" != linux || "$with_wsl_runtime" == true || "$wsl2" == true ]]; then
@@ -131,13 +135,85 @@ apt_for_asurt() {
         -o "Dir::Etc::sourceparts=$temp/apt-sources" -o APT::Get::List-Cleanup=false "$@"
 }
 
-temp=$(mktemp -d)
+install_ubuntu_compatibility() {
+    local box=asurt-ubuntu2204 detected status=0
+    local -a graphics=() args=(bash "$temp/Install-ASURT.sh" --repository "$repository" --branch "$branch" --root "$root" --maps "$maps")
+    export DBX_CONTAINER_MANAGER=podman
+    if ! command -v distrobox-enter >/dev/null || ! command -v podman >/dev/null; then
+        echo 'Install Distrobox and Podman to run the full ASURT stack on Ubuntu 24.04.' >&2
+        return 2
+    fi
+    podman container exists "$box" || status=$?
+    if [[ "$status" == 1 ]]; then
+        if command -v nvidia-smi >/dev/null && nvidia-smi -L >/dev/null 2>&1; then graphics=(--nvidia); fi
+        distrobox-create --yes --no-entry --name "$box" --image docker.io/library/ubuntu:22.04 \
+            --additional-packages 'mesa-vulkan-drivers python3' "${graphics[@]}" </dev/null
+    elif [[ "$status" != 0 ]]; then
+        return "$status"
+    fi
+    echo 'Preparing the Ubuntu 22.04 compatibility environment for the full ASURT stack.'
+    detected=$(distrobox-enter --name "$box" --no-tty --no-workdir -- cat /etc/os-release </dev/null)
+    if ! grep -Eq '^ID="?ubuntu"?$' <<<"$detected" || ! grep -Eq '^VERSION_ID="?22\.04"?$' <<<"$detected"; then
+        echo "The $box container must use Ubuntu 22.04." >&2
+        return 2
+    fi
+    [[ -z "$manifest_source" ]] || args+=(--manifest "$manifest_source")
+    [[ "$skip_dependencies" == false ]] || args+=(--skip-dependencies)
+    echo 'Installing the full ASURT stack in the Ubuntu 22.04 compatibility environment.'
+    args+=("${compatibility_args[@]}")
+    cat > "$temp/ubuntu24-enter" <<'ENTRY'
+#!/usr/bin/env bash
+set -euo pipefail
+# Older Distrobox versions reconstruct a shell command. Send paths and arguments as data.
+payload=$(printf '%s\0' "$PWD" "$@" | base64 -w0)
+code='import base64, os, sys; cwd, *args = map(os.fsdecode, base64.b64decode(sys.argv[1]).split(bytes(1))[:-1]); os.path.isdir(cwd) and os.chdir(cwd); os.execvp(args[0], args)'
+tty=()
+[[ -t 0 && -t 1 ]] || tty=(--no-tty)
+export DBX_CONTAINER_MANAGER=podman
+exec distrobox-enter --name asurt-ubuntu2204 --no-workdir "${tty[@]}" -- python3 -c "$code" "$payload"
+ENTRY
+    chmod 755 "$temp/ubuntu24-enter"
+    if [[ -t 0 && -t 1 ]]; then
+        "$temp/ubuntu24-enter" "${args[@]}"
+    else
+        "$temp/ubuntu24-enter" "${args[@]}" </dev/null
+    fi
+    mv -f -- "$temp/ubuntu24-enter" "$root/.ubuntu24-enter"
+    if [[ "$no_shortcuts" == false ]]; then
+        retire_standalone_shortcuts
+    fi
+}
+
+retire_standalone_shortcuts() {
+    local desktop data folder shortcut
+    desktop=$(xdg-user-dir DESKTOP) || desktop=
+    data="${XDG_DATA_HOME:-$HOME/.local/share}"
+    [[ "$data" == /* ]] || data="$HOME/.local/share"
+    for folder in "$data/applications" "$desktop" "$HOME/Desktop"; do
+        [[ "$folder" == /* ]] || continue
+        shortcut="$folder/asurt-carla-standalone.desktop"
+        if [[ -f "$shortcut" && ! -L "$shortcut" ]] &&
+            grep -Fxq 'Name=ASURT CARLA (Standalone)' "$shortcut" &&
+            grep -Fxq "Exec=\"$HOME/.local/share/asurt-carla/asurt-carla\"" "$shortcut"; then
+            rm -- "$shortcut"
+        fi
+    done
+}
+
+if [[ "$compatibility" == true ]]; then
+    root=$(realpath -m -- "$root")
+    mkdir -p "$root"
+    temp=$(mktemp -d "$root/.compat-install.XXXXXX")
+    compatibility_args=("${extra[@]}")
+else
+    temp=$(mktemp -d)
+fi
 trap 'rm -rf -- "$temp"' EXIT
 
 if [[ "$skip_dependencies" == false ]]; then
     if [[ "$ID" != ubuntu || "$(uname -m)" != x86_64 ||
-          ( "$VERSION_ID" != 22.04 && ( "$VERSION_ID" != 24.04 || "$standalone" == false ) ) ]]; then
-        echo "The ASURT ROS stack requires Ubuntu 22.04 x86-64. Standalone CARLA also supports Ubuntu 24.04 x86-64." >&2
+          ( "$VERSION_ID" != 22.04 && ( "$VERSION_ID" != 24.04 || ( "$standalone" == false && "$compatibility" == false ) ) ) ]]; then
+        echo 'Use Ubuntu 22.04 x86-64 or native Ubuntu 24.04 x86-64.' >&2
         exit 2
     fi
     if [[ "$(id -u)" == 0 ]]; then
@@ -149,6 +225,9 @@ if [[ "$skip_dependencies" == false ]]; then
     if [[ "$standalone" == true ]]; then
         bootstrap_packages+=(libvulkan1 mesa-vulkan-drivers libglu1-mesa libx11-6 libxext6 libxrandr2
             libxcursor1 libxi6 libxss1 libxxf86vm1 libxkbcommon0 xdg-user-dirs)
+    fi
+    if [[ "$compatibility" == true ]]; then
+        bootstrap_packages+=(distrobox podman uidmap slirp4netns fuse-overlayfs dbus-user-session xdg-user-dirs)
     fi
     if [[ -z "$manifest" && "$public" == false ]]; then bootstrap_packages+=(gh); fi
     for name in "${bootstrap_packages[@]}"; do
@@ -221,7 +300,7 @@ elif [[ "$manifest_source" == https://* ]]; then
 else
     cp -- "$manifest_source" "$temp/manifest.json"
 fi
-python3 - "$temp/manifest.json" "$manifest_source" "$repository" "$temp/asurt_update.py" <<'PY'
+python3 - "$temp/manifest.json" "$manifest_source" "$repository" "$temp" "$compatibility" <<'PY'
 import hashlib
 import json
 from pathlib import Path
@@ -230,25 +309,34 @@ import shutil
 import subprocess
 import sys
 
-meta, source, repo, output = sys.argv[1:]
+meta, source, repo, output, compatibility = sys.argv[1:]
 data = json.loads(Path(meta).read_text())
 tag = data["tag"]
-asset = data["updater"]
-name, checksum = asset["file"], asset["sha256"]
-if name != "asurt_update.py" or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", tag):
-    sys.exit("Invalid ASURT updater asset or release tag.")
-target = Path(output)
-if not source:
-    subprocess.run(["gh", "release", "download", tag, "--repo", repo,
-                    "--pattern", name, "--dir", str(target.parent)], check=True)
-elif source.startswith("https://"):
-    subprocess.run(["curl", "-fsSL", "--connect-timeout", "15", "--retry", "2", "--retry-connrefused",
-                    f"https://github.com/{repo}/releases/download/{tag}/{name}", "-o", str(target)], check=True)
-else:
-    shutil.copyfile(Path(source).resolve().parent / name, target)
-if not re.fullmatch(r"[a-f0-9]{64}", checksum) or hashlib.sha256(target.read_bytes()).hexdigest() != checksum:
-    sys.exit("ASURT updater checksum verification failed.")
+if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", tag):
+    sys.exit("Invalid ASURT release tag.")
+bootstrap = {"linux_installer": "Install-ASURT.sh"} if compatibility == "true" else {"updater": "asurt_update.py"}
+for key, name in bootstrap.items():
+    asset = data[key]
+    checksum = asset["sha256"]
+    if asset["file"] != name or not re.fullmatch(r"[a-f0-9]{64}", checksum):
+        sys.exit(f"Invalid ASURT {key} asset.")
+    target = Path(output) / name
+    if not source:
+        subprocess.run(["gh", "release", "download", tag, "--repo", repo,
+                        "--pattern", name, "--dir", output], check=True)
+    elif source.startswith("https://"):
+        subprocess.run(["curl", "-fsSL", "--connect-timeout", "15", "--retry", "2", "--retry-connrefused",
+                        f"https://github.com/{repo}/releases/download/{tag}/{name}", "-o", str(target)], check=True)
+    else:
+        shutil.copyfile(Path(source).resolve().parent / name, target)
+    if hashlib.sha256(target.read_bytes()).hexdigest() != checksum:
+        sys.exit(f"ASURT {name} checksum verification failed.")
 PY
+
+if [[ "$compatibility" == true ]]; then
+    install_ubuntu_compatibility
+    exit
+fi
 
 if [[ "$skip_dependencies" == false && "$standalone" == false ]]; then
     if ! apt-cache show ros-humble-ros-base >/dev/null 2>&1 && [[ ! -r /opt/ros/humble/setup.bash ]]; then

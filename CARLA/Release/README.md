@@ -95,9 +95,17 @@ Installer updates keep module selections and switches in `Settings/` and
 leave local build directories in place. A module selected as **Local**
 continues to use its selected executable after an upgrade.
 
+## Full ASURT on Ubuntu 24.04
+
+On native Ubuntu 24.04 x86-64, run the Linux installer normally to get the driving window, System Manager, ROS modules, and tools. The installer uses Distrobox and Podman to run the existing Ubuntu 22.04 build. Your workspace and settings are in your home directory, and the regular ASURT shortcuts enter the compatibility environment automatically.
+
+```bash
+bash Install-ASURT.sh --maps all
+```
+
 ## Standalone CARLA on Ubuntu
 
-On native Ubuntu 24.04 x86-64, the Linux installer defaults to standalone CARLA. On native Ubuntu 22.04 x86-64, add `--standalone` to request the same install. It uses a separate directory and installs the CARLA server, the bundled Flat Asphalt level, and compatible map packs you select. Use `--maps none` to install only the bundled map.
+Use `--standalone` on native Ubuntu 22.04 or 24.04 x86-64 for the CARLA server and maps. It uses a separate installation directory. Use `--maps none` to install only the bundled map.
 
 ```bash
 bash Install-ASURT.sh --standalone --maps all

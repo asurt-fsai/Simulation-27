@@ -394,7 +394,7 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
         ]
         run_dir = LOG_ROOT / (time.strftime("%Y%m%d-%H%M%S") + f"-{profile}-{map_key}-{os.getpid()}")
         run_dir.mkdir()
-        display = ":1" if profile == "novnc" else ":0"
+        display = profile_display(profile)
         host, port = "127.0.0.1", 2100 if profile == "windows" else 2000
         env = dict(os.environ, DISPLAY=display, ROS_DOMAIN_ID=str(domain),
                    SDL_VIDEODRIVER="x11", SDL_AUDIODRIVER="dummy",
@@ -681,6 +681,12 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
                 session_file().unlink(missing_ok=True)
 
 
+def profile_display(profile):
+    if profile == "linux":
+        return os.environ.get("DISPLAY") or ":0"
+    return ":1" if profile == "novnc" else ":0"
+
+
 def tool_path(action, default):
     config_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     settings = config_home / "asurt/tool-paths.json"
@@ -710,8 +716,8 @@ def tool(profile, action, arguments, expected_session=None):
     if automatic:
         if expected_session is not None and (not data or data["state"] != expected_session):
             raise RuntimeError("The simulator changed. Open the tool again to use the current session.")
-        profile = data["profile"] if data else "wslg"
-    display = data["display"] if data and data["profile"] == profile else (":1" if profile == "novnc" else ":0")
+        profile = data["profile"] if data else os.environ.get("ASURT_PROFILE", "wslg")
+    display = data["display"] if data and data["profile"] == profile else profile_display(profile)
     if action in SESSION_REQUIRED_TOOLS:
         if not data or data["phase"] != "ready":
             raise RuntimeError("Start a simulator and wait until it is ready.")
