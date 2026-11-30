@@ -1,6 +1,7 @@
 """Install or update a versioned ASURT release, including optional map packs."""
 
 import argparse
+import errno
 import fcntl
 import hashlib
 import json
@@ -289,13 +290,41 @@ def close_previous_manager(current, previous):
             continue
 
 
-def patch_text(root, active_path):
-    for path in root.rglob("*"):
-        if path.is_symlink() or not path.is_file() or path.suffix not in TEXT_TYPES:
-            continue
-        raw = path.read_bytes()
-        if b"@ASURT_ROOT@" in raw:
-            path.write_bytes(raw.replace(b"@ASURT_ROOT@", os.fsencode(active_path)))
+def link_release_file(source, target):
+    try:
+        os.link(source, target)
+    except OSError as error:
+        if error.errno not in {errno.EXDEV, errno.EMLINK, errno.EPERM, errno.EOPNOTSUPP}:
+            raise
+        shutil.copy2(source, target)
+    return target
+
+
+def link_patch_file(source, target):
+    # Replacing the directory entry keeps the original stack's inode intact.
+    Path(target).unlink(missing_ok=True)
+    return link_release_file(source, target)
+
+
+def stage_installation(stack, candidate, target):
+    private = (Path("bin"), Path("Simulation/CARLA/Launchers"), Path(ASSET_ROOT), Path(".asurt-platform"))
+    installed_root = os.fsencode(target)
+
+    def stage_file(source, destination):
+        path = Path(source)
+        relative = path.relative_to(stack)
+        if path.suffix in TEXT_TYPES:
+            raw = path.read_bytes()
+            Path(destination).write_bytes(raw.replace(b"@ASURT_ROOT@", installed_root))
+            shutil.copystat(source, destination)
+            return destination
+        if any(relative.is_relative_to(folder) for folder in private):
+            return shutil.copy2(source, destination)
+        # seed_workspace replaces editable staging paths with the user's own
+        # workspace before activation. Packaged stock data is shared.
+        return link_release_file(source, destination)
+
+    shutil.copytree(stack, candidate, symlinks=True, copy_function=stage_file)
 
 
 def workspace_paths(stack):
@@ -432,6 +461,9 @@ def seed_workspace(root, stack, installation):
                 raw = raw.replace(b"@ASURT_ROOT@", os.fsencode(current))
             stock = hashlib.sha256(raw).hexdigest()
             previous_seed = known.get(key)
+            if stock == previous_seed and target.is_file() and key != "tools/Control Center/control_center.py":
+                updated[key] = stock
+                continue
             existing = digest(target) if target.is_file() else None
             if existing is None and previous and (prior / location).is_file() and (previous / location).is_file():
                 old_stock = (previous / location).read_bytes()
@@ -445,13 +477,16 @@ def seed_workspace(root, stack, installation):
                     target.chmod((prior / location).stat().st_mode & 0o777)
                     existing = digest(target)
                     previous_seed = hashlib.sha256(old_stock).hexdigest()
+            if existing == stock:
+                updated[key] = stock
+                continue
             if existing is None or existing == previous_seed:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 temporary = target.with_name(target.name + ".asurt-next")
                 temporary.write_bytes(raw)
                 temporary.chmod(file.stat().st_mode & 0o777)
                 temporary.replace(target)
-            elif existing != stock:
+            else:
                 if key == "tools/Control Center/control_center.py":
                     add_ros_bags_to_edited_manager(target, raw)
                 if stock != previous_seed:
@@ -747,8 +782,8 @@ def make_root(args, root, manifest, runtime, stack_dir, cuda_root, wsl_runtime=N
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as temp:
         candidate = Path(temp) / "stack"
-        shutil.copytree(stack_dir, candidate)
-        patch_text(candidate, target)
+        print("Preparing the new ASURT installation and reusing packaged binaries…", flush=True)
+        stage_installation(stack_dir, candidate, target)
         active = candidate / ASSET_ROOT
         active.mkdir(parents=True, exist_ok=True)
         if platform == "windows":
@@ -759,6 +794,7 @@ def make_root(args, root, manifest, runtime, stack_dir, cuda_root, wsl_runtime=N
             (active / "asurt-linux-flat").symlink_to(linux_runtime, target_is_directory=True)
         (candidate / ".asurt-platform").write_text(platform + "\n")
         if not args.fixture:
+            print("Verifying the new ASURT installation…", flush=True)
             verify_installation(candidate, settings, cuda_root)
         replace_directory(candidate, target)
     return target
@@ -770,8 +806,9 @@ def stack_with_patch(base, patch, *, repair=False):
         return target
     with tempfile.TemporaryDirectory(dir=base.parent) as temporary:
         stage = Path(temporary) / "stack"
-        shutil.copytree(base, stage)
-        shutil.copytree(patch, stage, dirs_exist_ok=True)
+        print("Applying the update to the cached ASURT stack…", flush=True)
+        shutil.copytree(base, stage, symlinks=True, copy_function=link_release_file)
+        shutil.copytree(patch, stage, symlinks=True, dirs_exist_ok=True, copy_function=link_patch_file)
         prune_retired_packages(stage)
         (stage / "Simulation/CARLA/Launchers/tools-launcher.py").unlink(missing_ok=True)
         replace_directory(stage, target)
@@ -1212,6 +1249,7 @@ def main():
             activate(cuda_root, cuda_link)
         else:
             cuda_link.unlink(missing_ok=True)
+        print("Updating the editable workspace…", flush=True)
         seed_workspace(root, stack, installation)
         current = root / "current"
         previous = current.resolve() if current.is_symlink() else None

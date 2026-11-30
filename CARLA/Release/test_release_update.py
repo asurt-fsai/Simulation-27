@@ -22,6 +22,41 @@ from types import SimpleNamespace
 
 
 class ReleaseUpdateTest(unittest.TestCase):
+    def test_small_patch_shares_stock_binaries_and_keeps_settings_private(self):
+        base, patch_dir = self.root / "base", self.root / "patch"
+        binary = Path("Simulation/Systems/SLAM/lib/solver.so")
+        tool = Path("tools/demo.py")
+        for tree in (base, patch_dir):
+            (tree / tool).parent.mkdir(parents=True)
+        (base / binary).parent.mkdir(parents=True)
+        (base / binary).write_bytes(b"unchanged binary")
+        (base / tool).write_bytes(b"Old example")
+        (patch_dir / tool).write_bytes(b"Installed at @ASURT_ROOT@")
+        combined = asurt_update.stack_with_patch(base, patch_dir)
+        self.assertTrue((base / binary).samefile(combined / binary))
+        self.assertEqual((base / tool).read_bytes(), b"Old example")
+        self.assertEqual((combined / tool).read_bytes(), (patch_dir / tool).read_bytes())
+
+        staged, installed = self.root / "staged", self.root / "installed"
+        asurt_update.stage_installation(combined, staged, installed)
+        self.assertTrue((base / binary).samefile(staged / binary))
+        self.assertFalse((combined / tool).samefile(staged / tool))
+        self.assertEqual((staged / tool).read_bytes(), b"Installed at " + os.fsencode(installed))
+        self.assertEqual((patch_dir / tool).read_bytes(), b"Installed at @ASURT_ROOT@")
+
+    def test_seed_workspace_keeps_an_unchanged_file_in_place(self):
+        stack, installation = self.root / "stack", self.root / "installed"
+        tool = stack / "tools/demo.py"
+        tool.parent.mkdir(parents=True)
+        tool.write_text("unchanged")
+        installation.mkdir()
+        asurt_update.seed_workspace(self.root, stack, installation)
+        seeded = self.root / "workspace/tools/demo.py"
+        before = seeded.stat()
+        asurt_update.seed_workspace(self.root, stack, installation)
+        self.assertEqual(seeded.stat().st_ino, before.st_ino)
+        self.assertEqual(seeded.stat().st_mtime_ns, before.st_mtime_ns)
+
     def test_standalone_installs_and_launches_the_verified_runtime(self):
         source = self.root / "source"
         shipping = source / asurt_update.SHIP["linux"]
