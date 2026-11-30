@@ -157,7 +157,7 @@ def selected_modules(requested, driver):
     selected = set(requested if requested is not None else ("slam_fake",))
     if driver == "stanley":
         selected.add("control_stanley")
-    controllers = {module.name for module in entries if module.group.casefold() == "control"}
+    controllers = {module.name for module in entries if module.drives_vehicle or module.group.casefold() == "control"}
     if driver == "stanley":
         controllers.discard("control_stanley")
     if selected.intersection(controllers):
@@ -172,6 +172,8 @@ def selected_modules(requested, driver):
         if switches[module.name]:
             switches.update(dict.fromkeys(module.dependencies, True))
     _, _, effective = module_plan(entries, switches)
+    if any(effective.get(name) for name in controllers):
+        raise ValueError("The selected modules require an additional controller. Choose a single scenario driver.")
     if selected - {name for name, enabled in effective.items() if enabled}:
         raise ValueError("The requested modules have conflicting map providers or missing dependencies.")
     builds = []
@@ -489,8 +491,12 @@ def worker(run_id):
         json_write(directory / "report.json", report)
 
     status("starting")
-    handler = run_scenario_worker if spec["kind"] == "scenario" else capture_existing
     try:
+        if spec["kind"] == "module_import":
+            from module_tools import import_worker
+            handler = import_worker
+        else:
+            handler = run_scenario_worker if spec["kind"] == "scenario" else capture_existing
         result = handler(directory, spec, stop, status)
         status("cancelled" if stop.is_set() else "complete", **result)
     except Exception as error:

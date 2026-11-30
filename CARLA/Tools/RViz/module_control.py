@@ -321,7 +321,7 @@ def save_autonomous_planner(topic):
             path.unlink(missing_ok=True)
 
 
-def save_module_sources(sources, *, expected=None, rename=None):
+def save_module_sources(sources, *, expected=None, rename=None, clear_switches=()):
     CONFIG.mkdir(parents=True, exist_ok=True)
     with STATE_LOCK.open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -335,13 +335,15 @@ def save_module_sources(sources, *, expected=None, rename=None):
                 target.write("\n")
                 target.flush()
                 os.fsync(target.fileno())
-            previous_switches = saved_overrides() if rename else {}
+            previous_switches = saved_overrides() if rename or clear_switches else {}
             switches = previous_switches.copy()
             if rename:
                 old, new = rename
                 switches.pop(new, None)
                 if old in switches:
                     switches[new] = switches.pop(old)
+            for name in clear_switches:
+                switches.pop(name, None)
             if switches != previous_switches:
                 write_switches(switches)
             try:

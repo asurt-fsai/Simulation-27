@@ -47,22 +47,23 @@ this example.
 
 ## Make a rule-based test
 
-1. Copy the event rulebook to `Assets/Rulebooks` in the **ASURT Workspace**.
-   Create the folder if needed. PDF, Markdown, text, YAML and JSON files are
-   supported. The data stays in your workspace. `list_rulebooks` returns its
-   location and `read_rulebook` can read selected PDF pages.
-2. Have the agent call `generate_track` with the event's values and a page or
-   clause citation for each threshold it overrides. The built-in Trackdraw
-   geometry checks are available as the `asurt://rules/trackdraw` resource.
-   The report records the rulebook hash and the cited values. Event rules that
-   have no matching Trackdraw check still need review.
-3. Use `expectation: "pass"` for a course that passes the configured geometry
-   checks, or `expectation: "fail"` for a deliberate violation. Check the
-   returned `findings` for the specific rule the case is meant to exercise.
-   Use the same seed to compare layouts and vary one input at a time. For a
-   local pinch, supply a `width_profile` made of `[lap_fraction, metres]`
-   pairs. The finish reconnects to the starting width. The tool exports cone
-   CSV and JSON files plus a project you can edit in Trackdraw.
+1. Open `Assets/Rulebooks` in the **ASURT Workspace** for the four installed
+   PDFs. `list_rulebooks` advertises them as resources, and `read_rulebook`
+   reads selected PDF pages. Additional PDF, Markdown, text, YAML and JSON
+   files in that folder are available as references.
+2. Call `generate_track` for `event: "trackdrive"` or `"sprint"`. It applies
+   the 2027 circuit limits, including a 3 m minimum width and a 5 m maximum
+   gap between adjacent boundary cones. It checks straight lengths, sampled
+   turn geometry and circuit length. It exports blue and yellow boundaries
+   and big orange cones on both sides of the start/finish timing line.
+   `asurt://rules/fs-ai-2027` lists the checks. Reports record the source
+   hashes and clauses. Separate mission layouts and competition procedures
+   are covered by the PDFs.
+3. Use the same seed to compare layouts or supply a `width_profile` made
+   of `[lap_fraction, metres]` pairs. An edge case can use a 3.00 m pinch
+   or cone spacing up to 5 m. Invalid geometry returns findings without a
+   track ID or export. Cited overrides may only tighten existing limits.
+   Valid exports include cone CSV and JSON files and an editable Trackdraw project.
 4. Call `run_scenario` with the resulting `track_id` and poll `get_run` with the
    returned `run_id`. The simulator must be idle before a dedicated scenario
    starts. `simulator_status` lists installed maps, profiles, and module IDs.
@@ -86,10 +87,29 @@ recook.
 ### Example agent prompt
 
 > Use the ASURT MCP tools to make a FlatAsphalt track with seed 7 and a
-> 3.30 m width, then make a 2.95 m variant to test minimum track width.
-> Confirm the second case flags the intended rule. Run the baseline for 15
+> 3.30 m width, then make a 3.00 m variant to test minimum track width.
+> Confirm both pass the layout checks. Run the baseline for 15
 > seconds with the reference driver, FakeMAP, and the planning bag preset.
 > Give me the run report, bag path, and any missing topics.
+
+## Manage modules
+
+Use `simulator_status` to find module IDs and `get_module` to read an
+individual registration. `add_module` accepts an absolute installed executable
+in `settings.binary`, a `github_link`, or an absolute `zip_path` inside the
+ASURT environment. Provide the published `settings.topic` or, for a controller,
+its `settings.drive_topic`.
+
+GitHub and ZIP imports run the System Manager dependency and build workflow.
+Use the returned run ID with `get_run` for progress and the build log. A package
+with several executables needs `ros_executable` in `package/executable` format.
+New modules start disabled.
+
+`edit_module` accepts just the fields to change, including `arguments` and
+`input_settings`. Supply the full `input_settings` object when changing it.
+`remove_module` updates the shared registry and preserves the module's source
+and build files. Resolve dependent local registrations before removing their
+required module.
 
 ## Record and use ROS bags
 
@@ -167,6 +187,7 @@ plugin and click **Restart**.
 | `list_rulebooks`, `read_rulebook` | Find event references and read rule text. |
 | `generate_track` | Build a seeded or manually specified track and validate it. |
 | `simulator_status` | List maps, profiles, live modules and the active session. |
+| `get_module`, `add_module`, `edit_module`, `remove_module` | Read and change module registrations used by System Manager. |
 | `weather_status` | Read live weather, road wetness, air and asphalt temperatures, estimated tyre temperature, and configured and effective tyre grip. |
 | `set_weather` | Apply a Weather Editor preset or update individual fields. Set `air_temperature_c` to control air temperature and `rain_duration_s` to time a shower in simulation seconds. |
 

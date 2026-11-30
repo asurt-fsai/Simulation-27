@@ -370,6 +370,7 @@ def build_stack(args, output, workspace):
     copy(HERE.parent / "Tools/Track Importer/import_cone_track.py", stack / "libexec/asurt-mcp/import_cone_track.py")
     if (source / "Assets/Props").is_dir():
         copy(source / "Assets/Props", stack / "Assets/Props")
+    copy(HERE.parent / "Assets/Rulebooks", stack / "Assets/Rulebooks")
     for folder in ("config", "scripts", "src"):
         bridge = "Simulation/CARLA/Bridge/Carla_ASU_Bridge"
         copy(source / bridge / folder, stack / bridge / folder)

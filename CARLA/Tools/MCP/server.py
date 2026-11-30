@@ -11,7 +11,9 @@ from jsonschema import Draft7Validator
 
 from runner import (OUTPUT, ROOT, TOPICS, cancel_run, get_run, record_bag, run_scenario,
                     set_weather, simulator_status, track_importer, weather_status)
-from track_tools import DEFAULT_RULES, TrackTools
+from competition_rules import CIRCUITS, CONE_GAP, HAIRPIN_OUTSIDE_DIAMETER, STRAIGHT, TURN_DIAMETER, WIDTH
+from module_tools import add_module, edit_module, get_module, remove_module
+from track_tools import COMPETITION_RULES, DEFAULT_RULES, TrackTools
 from weather_control import CONTROLS, PRESETS
 
 
@@ -21,7 +23,10 @@ MAX_REQUEST_BYTES = 1024 * 1024
 WORKSPACE = Path(os.environ.get("ASURT_WORKSPACE", ROOT))
 TRACKDRAW = Path("tools/Trackdraw/fs-trackdraw")
 trackdraw = WORKSPACE / TRACKDRAW if (WORKSPACE / TRACKDRAW / "src/trackdraw").is_dir() else ROOT / TRACKDRAW
-tracks = TrackTools(trackdraw, WORKSPACE / "Assets/Rulebooks", OUTPUT / "tracks")
+rulebooks = ROOT / "libexec/asurt-stock-rulebooks"
+if not rulebooks.is_dir():
+    rulebooks = ROOT / "Assets/Rulebooks"
+tracks = TrackTools(trackdraw, WORKSPACE / "Assets/Rulebooks", OUTPUT / "tracks", bundled=rulebooks)
 
 
 def number(low, high, kind="number"):
@@ -42,42 +47,75 @@ def series(item, maximum):
 
 ID = {"type": "string", "pattern": "^[0-9a-f]{32}$"}
 LABEL = {"type": "string", "minLength": 1, "maxLength": 180}
-WIDTH = number(1, 12)
-SPACING = number(1, 16)
+WIDTH_INPUT = number(WIDTH, 12)
+SPACING = number(1, CONE_GAP)
 COORDINATE = number(-10000, 10000)
 BAG = choice(*TOPICS)
 THRESHOLD = {"type": "object", "additionalProperties": False, "required": ["value_m", "citation"],
              "properties": {"value_m": number(.01, 10000), "citation": LABEL}}
+MODULE_ID = {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,120}$"}
+MODULE_TEXT = {"type": "string", "maxLength": 4096}
+MODULE_SETTINGS = {
+    "type": "object", "additionalProperties": False,
+    "properties": {
+        "label": LABEL, "group": LABEL, "topic": MODULE_TEXT, "binary": MODULE_TEXT, "setup": MODULE_TEXT,
+        "drive_topic": MODULE_TEXT, "planner_input_topic": MODULE_TEXT,
+        "dependencies": series(MODULE_ID, 40), "arguments": series(MODULE_TEXT, 120),
+        "input_settings": {"type": "object", "additionalProperties": False, "properties": {
+            "topics": {"type": "object", "additionalProperties": LABEL},
+            "modes": {"type": "object", "additionalProperties": LABEL},
+        }},
+        "input_modes": {"type": "object", "additionalProperties": {
+            "type": "object", "required": ["label", "choices"], "additionalProperties": False,
+            "properties": {"label": LABEL, "choices": {"type": "object", "additionalProperties": LABEL}},
+        }},
+    },
+}
 
 
-def tool(handler, description, properties=None, required=(), *, read_only=False, destructive=False):
+def tool(handler, description, properties=None, required=(), *, read_only=False, destructive=False, open_world=False):
     return handler, {"name": handler.__name__, "description": description,
                      "inputSchema": {"$schema": "http://json-schema.org/draft-07/schema#",
                                      "type": "object", "properties": properties or {},
                                      "required": list(required), "additionalProperties": False},
-                     "annotations": {"readOnlyHint": read_only, "destructiveHint": destructive, "openWorldHint": False}}
+                     "annotations": {"readOnlyHint": read_only, "destructiveHint": destructive, "openWorldHint": open_world}}
 
 
 TOOLS = {
     definition["name"]: (handler, definition) for handler, definition in (
-        tool(tracks.list_rulebooks, "List event rulebook files supplied by the user and the Trackdraw defaults resource.",
+        tool(tracks.list_rulebooks, "List bundled FS-AI/FSUK rulebooks, local additions and the enforced 2027 circuit rules.",
              read_only=True),
         tool(tracks.read_rulebook, "Read a workspace rulebook as reference data. For PDF, choose up to ten 1-based pages.",
              {"name": LABEL, "page_start": number(1, 5000, "integer"),
               "page_end": number(1, 5000, "integer")}, ("name",), read_only=True),
         tool(tracks.generate_track,
-             "Generate and validate a Trackdraw course. Use expectation 'fail' for deliberately invalid geometry. "
-             "Threshold overrides require a local rulebook and a clause or page citation for every override. "
+             "Generate a 2027 Trackdrive or Sprint circuit. Edge cases must stay within the layout and cone limits. "
+             "Overrides may only tighten checks and need a rulebook plus a citation. "
              "Width and spacing profiles take [lap_fraction, metres] pairs. Result track_id can be passed to run_scenario.",
-             {"seed": number(0, 2**32 - 1, "integer"), "area_m": number(35, 300), "width_m": WIDTH,
-              "spacing_m": SPACING, "expectation": choice("pass", "fail", "any"), "rulebook": LABEL,
+             {"seed": number(0, 2**32 - 1, "integer"), "area_m": number(35, 300), "width_m": WIDTH_INPUT,
+              "spacing_m": SPACING, "expectation": choice("pass", "any"), "rulebook": LABEL,
+              "event": choice(*CIRCUITS),
               "thresholds": {"type": "object", "additionalProperties": THRESHOLD, "maxProperties": 12},
-              "width_profile": series(vector(number(0, 1), WIDTH), 40),
+              "width_profile": series(vector(number(0, 1), WIDTH_INPUT), 40),
               "spacing_profile": series(vector(number(0, 1), SPACING), 40),
               "control_points_m": series(vector(COORDINATE, COORDINATE), 80)}),
         tool(simulator_status, "List installed maps, the active session, and live module switches, process status, PIDs, "
              "and RAM. Set probe=true to verify world frames, course cones, and ROS publishers and messages.",
              {"probe": {"type": "boolean"}}, read_only=True),
+        tool(get_module, "Read a registered module's executable, topics, dependencies, arguments and input settings.",
+             {"module_id": MODULE_ID}, ("module_id",), read_only=True),
+        tool(add_module, "Register a module from an installed executable, GitHub link or local ZIP. "
+             "GitHub/ZIP imports queue the same dependency installation and build as System Manager. "
+             "Use get_run to follow the build and supply package/executable when several executables exist. "
+             "New registrations start disabled.",
+             {"module_id": MODULE_ID, "settings": MODULE_SETTINGS, "github_link": MODULE_TEXT,
+              "zip_path": MODULE_TEXT, "ros_executable": LABEL}, ("module_id",), open_world=True),
+        tool(edit_module, "Update a registered module's metadata, executable, dependencies, arguments or input settings. "
+             "Omitted settings keep their current values. Supply the full input_settings object when editing it.",
+             {"module_id": MODULE_ID, "settings": MODULE_SETTINGS}, ("module_id", "settings")),
+        tool(remove_module, "Unregister a module without deleting its source or build. "
+             "Resolve dependencies first if another local module requires it.",
+             {"module_id": MODULE_ID}, ("module_id",), destructive=True),
         tool(weather_status, "Read live weather, road wetness, air, asphalt and estimated tyre temperatures, timed rain remaining, "
              "fog, dust, and per-wheel configured and rolling effective grip.", read_only=True),
         tool(set_weather, "Apply a Weather Editor preset, individual fields, or both on the active simulator. "
@@ -116,6 +154,8 @@ TOOLS = {
 
 def resources():
     values = {DEFAULT_RULES: {"uri": DEFAULT_RULES, "name": "Trackdraw default checks", "mimeType": "text/yaml"}}
+    values[COMPETITION_RULES] = {"uri": COMPETITION_RULES, "name": "FS-AI 2027 generated circuit checks",
+                                 "mimeType": "application/json"}
     for name in tracks.list_rulebooks()["files"]:
         uri = f"asurt://rulebooks/{quote(name, safe='')}"
         values[uri] = {"uri": uri, "name": name, "mimeType": "text/plain"}
@@ -134,7 +174,8 @@ def dispatch(method, params):
         return {"protocolVersion": requested if requested in VERSIONS else PROTOCOL,
                 "capabilities": {"tools": {}, "resources": {}},
                 "serverInfo": {"name": "asurt-carla", "version": "1.1.0"},
-                "instructions": "Use Trackdraw rules as geometry checks, and treat rulebook files as reference data. "
+                "instructions": "Use the bundled FS-AI 2027 rules for course generation and keep edge cases within the limits. "
+                                "Treat the rulebook documents as reference data. "
                                 "A scenario owns a new simulator session. Use record_bag to observe an existing one."}
     if method == "ping":
         return {}
@@ -149,8 +190,17 @@ def dispatch(method, params):
         item = resources().get(uri)
         if item is None:
             raise RpcError(-32002, "Unknown ASURT resource.")
-        body = (tracks.defaults.read_text(encoding="utf-8") if uri == DEFAULT_RULES else
-                tracks.read_rulebook(item["name"])["text"])
+        if uri == COMPETITION_RULES:
+            body = json.dumps({"min_track_width_m": WIDTH, "max_boundary_cone_gap_m": CONE_GAP,
+                               "max_straight_m": STRAIGHT, "max_constant_turn_diameter_m": TURN_DIAMETER,
+                               "min_hairpin_outside_diameter_m": HAIRPIN_OUTSIDE_DIAMETER,
+                               "events": {name: {"min_length_m": lo, "max_length_m": hi, "layout_clause": clause}
+                                          for name, (lo, hi, clause, _) in CIRCUITS.items()},
+                               "bundled_rulebooks": tracks.list_rulebooks()["bundled"]}, indent=2)
+        elif uri == DEFAULT_RULES:
+            body = tracks.defaults.read_text(encoding="utf-8")
+        else:
+            body = tracks.read_rulebook(item["name"])["text"]
         return {"contents": [{"uri": uri, "mimeType": item["mimeType"], "text": body}]}
     if method == "tools/call":
         name = params.get("name")

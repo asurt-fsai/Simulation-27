@@ -52,6 +52,7 @@ The default WSL install is also accessible from Windows Explorer at
 | `Assets/Maps/` | Cone CSV and JSON presets, reference paths, and road descriptions |
 | `Assets/Map Packs/` | Optional maps installed through Map Packs |
 | `Assets/Props/` | Editable prop exports and material revision notes |
+| `Assets/Rulebooks/` | Bundled Formula Student and FS-AI rule PDFs and local event references |
 | `Settings/` | Module and tool path overrides |
 
 System Manager writes module overrides to `Settings/module-sources.json`. The stock module

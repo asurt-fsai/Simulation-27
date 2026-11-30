@@ -34,6 +34,7 @@ EDITABLE = (
     Path("tools"),
     Path("Assets/Maps"),
     Path("Assets/Props"),
+    Path("Assets/Rulebooks"),
     Path("Simulation/CARLA/Launchers/map_pack_panel.py"),
     Path("Simulation/CARLA/Launchers/map_packs.py"),
     *(SYSTEMS / group / folder for group in ("SLAM", "PathPlanning", "Control")
@@ -442,10 +443,11 @@ def seed_workspace(root, stack, installation):
         if prefix and (root / "stacks").is_dir():
             previous = next((path for path in (root / "stacks").iterdir()
                              if path.name.startswith(prefix[0])), None)
-    if (stack / "tools").is_dir():
-        bundled_tools = installation / "libexec/asurt-stock-tools"
-        bundled_tools.parent.mkdir(exist_ok=True)
-        activate(stack / "tools", bundled_tools)
+    for relative, name in (("tools", "asurt-stock-tools"), ("Assets/Rulebooks", "asurt-stock-rulebooks")):
+        if (stack / relative).is_dir():
+            bundled = installation / "libexec" / name
+            bundled.parent.mkdir(exist_ok=True)
+            activate(stack / relative, bundled)
     updated = {}
     for relative in workspace_paths(stack):
         source = stack / relative
