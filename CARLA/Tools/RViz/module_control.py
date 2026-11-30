@@ -505,11 +505,12 @@ def owned_module_group(group, supervisor):
 
 
 def node_pids(module, *, group=None, supervisor=None, session_log=None):
-    """Resolve exact entrypoints, with a supervised-group fallback for local launch scripts."""
+    """Resolve exact entrypoints or use the process group owned by the supervisor."""
     expected = os.path.realpath(module.binary)
     found = []
     managed = []
-    follow_group = module.local and owned_module_group(group, supervisor)
+    # A shipped launcher can select an executable from the editable workspace.
+    follow_group = owned_module_group(group, supervisor)
     uid = os.getuid()
     session_env = os.fsencode(f"ASURT_SESSION_LOG={session_log}") if session_log else None
     for path in Path("/proc").iterdir():

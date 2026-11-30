@@ -4,7 +4,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from module_control import definitions, module_plan
+from module_control import definitions, module_plan, shipped_modules
 
 source_launchers = Path(__file__).resolve().parents[2] / "Simulator/Launchers"
 sys.path.insert(0, str(source_launchers if source_launchers.is_dir()
@@ -24,7 +24,11 @@ class Child:
 
 class SupervisorTests(unittest.TestCase):
     def setUp(self):
-        self.entries = definitions({})
+        # These older optional modules are active only after local registration.
+        retired = {"slam_camera", "slam_fusion", "planning_track_goal", "control_stanley"}
+        self.entries = definitions({module.name: {"binary": module.binary}
+                                    for module in shipped_modules(include_retired=True)
+                                    if module.name in retired})
         self.current = {"bridge": Child(41, "bridge")}
         self.events = []
         self.manager = ManagedModules(self.entries, self.current, self.start, self.stop)
@@ -87,19 +91,30 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(self.events[-2:], [("start", "slam_cone_map"), ("start", "planning_classical")])
         self.assertIn("bridge", self.current)
 
-    def test_fake_replaces_real_map_provider_and_restarts_existing_consumers(self):
+    def test_newly_registered_module_starts_when_its_prerequisite_is_enabled(self):
+        self.entries = definitions({
+            "custom_feed": {"binary": "/tmp/team/feed", "topic": "/test/feed", "group": "SLAM", "label": "Feed"},
+            "custom_consumer": {"binary": "/tmp/team/consumer", "topic": "/test/consumer",
+                                "group": "Planning", "label": "Consumer", "dependencies": "custom_feed"},
+        })
+        self.apply(custom_consumer=True)
+        self.assertNotIn("custom_consumer", self.current)
+        self.events.clear()
+        self.apply(custom_feed=True, custom_consumer=True)
+        self.assertEqual(self.events, [("start", "custom_feed"), ("start", "custom_consumer")])
+
+    def test_fake_switch_restarts_consumers_and_keeps_real_mapper_running(self):
         self.apply(slam_cone_map=True, planning_classical=True)
         self.events.clear()
         self.apply(slam_fake=True, slam_cone_map=True, planning_classical=True)
         self.assertEqual(self.events, [
-            ("stop", "planning_classical"), ("stop", "slam_cone_map"),
-            ("start", "slam_fake"), ("start", "planning_classical"),
+            ("stop", "planning_classical"), ("start", "slam_fake"), ("start", "planning_classical"),
         ])
+        self.assertIn("slam_cone_map", self.current)
         self.events.clear()
         self.apply(slam_cone_map=True, planning_classical=True)
         self.assertEqual(self.events, [
-            ("stop", "planning_classical"), ("stop", "slam_fake"),
-            ("start", "slam_cone_map"), ("start", "planning_classical"),
+            ("stop", "planning_classical"), ("stop", "slam_fake"), ("start", "planning_classical"),
         ])
 
     def test_fake_map_planner_runs_without_perception(self):

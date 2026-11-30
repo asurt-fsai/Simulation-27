@@ -1,4 +1,5 @@
 """Module enablement tests without touching the running simulator."""
+import json
 import os
 import subprocess
 import sys
@@ -417,17 +418,28 @@ node->create_subscription<nav_msgs::msg::Path>("/tracking_path", 10, cb);
                 finally:
                     process.terminate()
 
-    def test_status_follows_a_supervised_local_launcher_after_exec(self):
-        entries = mod.definitions({"local_mpc": {"binary": "/tmp/asurt-test-mpc-launch.sh",
-                                                "label": "MPC", "group": "Control",
-                                                "topic": "/mpc/predicted_path"}})
-        local = next(module for module in entries if module.name == "local_mpc")
-        with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"],
+    def test_status_follows_supervised_bundled_and_local_launchers_after_exec(self):
+        bundled = mod.Module("acceleration", "/release/install/acceleration_node", None,
+                             "/test/acceleration", "-", "Planning", "Acceleration", True)
+        local = mod.Module("custom", "/workspace/install/custom-launcher", None,
+                           "/test/custom", "acceleration", "Planning", "Custom", True, local=True)
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(mod, "definitions", return_value=[bundled, local]), \
+             subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"],
                               stdin=subprocess.PIPE, start_new_session=True) as process:
             try:
-                self.assertEqual(mod.node_pids(local, group=process.pid, supervisor=os.getpid()), [process.pid])
-                self.assertEqual(mod.node_pids(local, group=process.pid, supervisor=os.getppid()), [])
-                self.assertEqual(mod.node_pids(local), [])
+                for module in (bundled, local):
+                    with self.subTest(module=module.name):
+                        self.assertEqual(mod.node_pids(module, group=process.pid, supervisor=os.getpid()), [process.pid])
+                        self.assertEqual(mod.node_pids(module, group=process.pid, supervisor=os.getppid()), [])
+                        self.assertEqual(mod.node_pids(module), [])
+                report = Path(directory) / "module-status.json"
+                report.write_text(json.dumps({bundled.name: {"group": process.pid}}))
+                session = {"phase": "ready", "pid": os.getpid(), "log": directory, "module_config": directory}
+                acceleration, custom = mod.live_states(session)["modules"]
+                self.assertEqual(acceleration["status"], "running")
+                self.assertGreater(acceleration["memory_mib"], 0)
+                self.assertEqual(custom["waiting_for"], [])
             finally:
                 process.terminate()
 
