@@ -67,12 +67,12 @@ class ModuleSettings:
         ttk.Label(right, textvariable=self.module_heading, wraplength=480).pack(anchor="w", pady=(0, 6))
         self.views = ttk.Notebook(right)
         self.views.pack(fill="both", expand=True)
-        self.inputs_tab = ttk.Frame(self.views, padding=8)
-        self.views.add(self.inputs_tab, text="Inputs")
-        self.configure_inputs_tab(self.inputs_tab)
         form = ttk.Frame(self.views, padding=8)
         self.details_tab = form
         self.views.add(form, text="Module details")
+        self.inputs_tab = ttk.Frame(self.views, padding=8)
+        self.views.add(self.inputs_tab, text="Inputs")
+        self.configure_inputs_tab(self.inputs_tab)
         form.columnconfigure(0, weight=1)
         self.variables, self.entries, self.labels = {}, {}, {}
         self.planner_choices = {}
@@ -224,8 +224,8 @@ class ModuleSettings:
             self.entries[key].configure(state="normal" if editable else "readonly")
         self.module_heading.set(values.get("label") or selected or ("New module" if editable else ""))
         self.update_controller_fields()
+        self.views.select(self.details_tab)
         self.load_inputs()
-        self.views.select(self.details_tab if editable else self.inputs_tab)
         self.update_actions()
 
     def update_actions(self):
@@ -248,6 +248,7 @@ class ModuleSettings:
 
     def configure_inputs_tab(self, panel):
         self.input_generation = 0
+        self.input_scan_generation = None
         self.input_scan_job = None
         self.input_scan_running = False
         canvas = tk.Canvas(panel, highlightthickness=0, borderwidth=0,
@@ -296,6 +297,8 @@ class ModuleSettings:
                 self.input_slots[topic] = module_inputs.PATH
             self.render_inputs()
             self.update_actions()
+            if (self.selected or self.pending_import) and self.input_scan_generation != self.input_generation:
+                self.queue_input_scan()
 
     def load_inputs(self):
         self.input_generation += 1
@@ -311,10 +314,7 @@ class ModuleSettings:
         for topic in self.input_selection.get("topics", {}):
             self.input_slots.setdefault(topic, "")
         self.render_inputs()
-        if self.selected or self.pending_import:
-            self.queue_input_scan()
-        else:
-            self.input_status.set("")
+        self.input_status.set("")
 
     def render_inputs(self):
         settings = self.input_context()
@@ -409,6 +409,7 @@ class ModuleSettings:
         self.topic_pickers[source].focus_set()
 
     def queue_input_scan(self):
+        self.input_scan_generation = self.input_generation
         self.input_scan_job = self.input_generation
         self.input_status.set("Looking for ROS topics…")
         self.start_input_scan()
@@ -489,7 +490,10 @@ class ModuleSettings:
         except (OSError, ValueError, KeyError, TypeError) as error:
             messagebox.showerror("Module inputs", str(error), parent=self.window)
             return
-        return self.commit(dict(self.sources, **{self.selected: entry}), self.selected)
+        saved = self.commit(dict(self.sources, **{self.selected: entry}), self.selected)
+        if saved:
+            self.views.select(self.inputs_tab)
+        return saved
 
     def choose_workflow(self, title):
         dialog = tk.Toplevel(self.window)
