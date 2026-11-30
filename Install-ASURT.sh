@@ -135,8 +135,48 @@ apt_for_asurt() {
         -o "Dir::Etc::sourceparts=$temp/apt-sources" -o APT::Get::List-Cleanup=false "$@"
 }
 
+configure_ubuntu_compatibility_apt() {
+    local box=$1 ipv4=false
+    # Distrobox uses the host network. Prefer IPv4 when the Jammy mirror is
+    # reachable on it, and let APT choose the address family otherwise.
+    if curl -4fsSI --connect-timeout 4 --max-time 8 \
+        http://archive.ubuntu.com/ubuntu/dists/jammy/InRelease >/dev/null 2>&1; then
+        ipv4=true
+    fi
+    # Distrobox 1.7 also mounts unrelated Boost headers when it sets up NVIDIA.
+    # A dpkg hook removes those file mounts again after each container restart.
+    cat > "$temp/jammy-boost-mounts.sh" <<'BOOST'
+#!/bin/sh
+set -eu
+for header in \
+    /usr/include/boost/compute/detail/nvidia_compute_capability.hpp \
+    /usr/include/boost/compute/functional/detail/nvidia_ballot.hpp \
+    /usr/include/boost/compute/functional/detail/nvidia_popcount.hpp
+do
+    if mountpoint -q "$header"; then
+        umount -- "$header"
+    fi
+done
+BOOST
+    podman cp "$temp/jammy-boost-mounts.sh" "$box:/etc/apt/asurt-boost-mounts.sh"
+    {
+        printf 'Acquire::ForceIPv4 "%s";\n' "$ipv4"
+        cat <<'APT'
+Acquire::Retries "3";
+Acquire::http::Timeout "20";
+Acquire::https::Timeout "20";
+APT::Update::Error-Mode "any";
+
+DPkg::Pre-Invoke {
+    "/bin/sh /etc/apt/asurt-boost-mounts.sh";
+};
+APT
+    } > "$temp/jammy-apt.conf"
+    podman cp "$temp/jammy-apt.conf" "$box:/etc/apt/apt.conf.d/99-asurt-ubuntu2204"
+}
+
 install_ubuntu_compatibility() {
-    local box=asurt-ubuntu2204 detected status=0
+    local box=asurt-ubuntu2204 status=0 started
     local -a graphics=() args=(bash "$temp/Install-ASURT.sh" --repository "$repository" --branch "$branch" --root "$root" --maps "$maps")
     export DBX_CONTAINER_MANAGER=podman
     if ! command -v distrobox-enter >/dev/null || ! command -v podman >/dev/null; then
@@ -151,11 +191,30 @@ install_ubuntu_compatibility() {
     elif [[ "$status" != 0 ]]; then
         return "$status"
     fi
-    echo 'Preparing the Ubuntu 22.04 compatibility environment for the full ASURT stack.'
-    detected=$(distrobox-enter --name "$box" --no-tty --no-workdir -- cat /etc/os-release </dev/null)
-    if ! grep -Eq '^ID="?ubuntu"?$' <<<"$detected" || ! grep -Eq '^VERSION_ID="?22\.04"?$' <<<"$detected"; then
+    podman cp "$box:/usr/lib/os-release" "$temp/jammy-os-release"
+    if ! grep -Eq '^ID="?ubuntu"?$' "$temp/jammy-os-release" ||
+        ! grep -Eq '^VERSION_ID="?22\.04"?$' "$temp/jammy-os-release"; then
         echo "The $box container must use Ubuntu 22.04." >&2
         return 2
+    fi
+    configure_ubuntu_compatibility_apt "$box"
+    echo 'Preparing the Ubuntu 22.04 compatibility environment for the full ASURT stack.'
+    started=$(date -Is)
+    distrobox-enter --name "$box" --no-tty --no-workdir -- true </dev/null || {
+        status=$?
+        echo "The $box container could not finish setup. Recent container output follows." >&2
+        podman logs --since "$started" --tail 25 "$box" >&2 || :
+        return "$status"
+    }
+    if [[ "$skip_dependencies" == false ]]; then
+        podman exec --user 0 "$box" sh -ec '
+            audit=$(dpkg --audit)
+            if [ -n "$audit" ]; then
+                echo "Repairing the interrupted Ubuntu package installation…"
+                apt-get update
+                apt-get --fix-broken install -y
+            fi
+        '
     fi
     [[ -z "$manifest_source" ]] || args+=(--manifest "$manifest_source")
     [[ "$skip_dependencies" == false ]] || args+=(--skip-dependencies)

@@ -15,43 +15,137 @@ UBUNTU = "http://archive.ubuntu.com/ubuntu"
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("awk"), "Bash and awk required")
 class AptSourcesTest(unittest.TestCase):
-    def test_noble_hands_the_full_install_arguments_to_jammy(self):
+    def run_noble_install(self, root, *, existing=False, ipv4=True, ready=True, jammy=True, skip_dependencies=True):
         installer = INSTALLER.read_text(encoding="utf-8")
-        function = installer[installer.index("install_ubuntu_compatibility()"):installer.index("\nretire_standalone_shortcuts()")]
-        script = function + r'''
+        functions = installer[installer.index("configure_ubuntu_compatibility_apt()"):installer.index("\nretire_standalone_shortcuts()")]
+        script = functions + r'''
 set -euo pipefail
 root="$1"
 temp="$root"
 export PATH="$root/bin:$PATH"
+export FIXTURE_ROOT="$root" SETUP_STATUS="$4"
 repository=asurt-fsai/Simulation-27
 branch=testing
 maps=all
 manifest_source="$root/asurt-release.json"
-skip_dependencies=true
+skip_dependencies="$6"
 no_shortcuts=true
 compatibility_args=(--no-shortcuts)
-podman() { return 1; }
+container_exists="$2"
+ipv4_reachable="$3"
+container_version="$5"
+podman() {
+    case "$1" in
+        container) [[ "$container_exists" == true ]] ;;
+        cp)
+            if [[ "$2" == asurt-ubuntu2204:/usr/lib/os-release ]]; then
+                printf 'ID=ubuntu\nVERSION_ID="%s"\n' "$container_version" > "$3"
+            else
+                cp -- "$2" "$root/${3##*/}"
+            fi
+            ;;
+        exec) shift 4; "$@" ;;
+        logs) printf '%s\n' 'E: Unable to reach the Ubuntu mirror' ;;
+    esac
+}
+curl() { [[ "$ipv4_reachable" == true ]]; }
 distrobox-create() { printf '%s\n' "$@" > "$root/created"; }
 install_ubuntu_compatibility
 '''
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "ASURT $workspace"
-            (root / "bin").mkdir(parents=True)
-            enter = root / "bin/distrobox-enter"
-            enter.write_text("""#!/bin/bash
+        (root / "bin").mkdir(parents=True)
+        fixtures = {
+            "distrobox-enter": r'''#!/bin/bash
 while [[ "$1" != -- ]]; do shift; done
 shift
-if [[ "$1" == cat ]]; then printf '%s\\n' ID=ubuntu 'VERSION_ID="22.04"'; else exec "$@"; fi
-""")
-            enter.chmod(0o755)
-            (root / "Install-ASURT.sh").write_text('printf "%s\\n" "$@" > "$(dirname "$0")/forwarded"\n')
-            subprocess.run(["bash", "-c", script, "test-compat", str(root)], check=True)
+if [[ "$1" == true ]]; then
+    test -s "$FIXTURE_ROOT/99-asurt-ubuntu2204" &&
+    test -s "$FIXTURE_ROOT/asurt-boost-mounts.sh" &&
+    exit "$SETUP_STATUS"
+    exit 99
+fi
+exec "$@"
+''',
+            "dpkg": '#!/bin/sh\necho "Unconfigured packages"\n',
+            "apt-get": '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FIXTURE_ROOT/apt-commands"\n',
+        }
+        for name, body in fixtures.items():
+            executable = root / "bin" / name
+            executable.write_text(body)
+            executable.chmod(0o755)
+        (root / "Install-ASURT.sh").write_text('printf "%s\\n" "$@" > "$(dirname "$0")/forwarded"\n')
+        return subprocess.run(
+            ["bash", "-c", script, "test-compat", str(root), str(existing).lower(), str(ipv4).lower(),
+             str(0 if ready else 11), "22.04" if jammy else "24.04", str(skip_dependencies).lower()],
+            capture_output=True, text=True, check=False,
+        )
+
+    def test_noble_hands_the_full_install_arguments_to_jammy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "ASURT $workspace"
+            result = self.run_noble_install(root)
+            self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue((root / ".ubuntu24-enter").stat().st_mode & 0o111)
             self.assertIn("docker.io/library/ubuntu:22.04", (root / "created").read_text())
+            self.assertIn('Acquire::ForceIPv4 "true";', (root / "99-asurt-ubuntu2204").read_text())
+            self.assertFalse((root / "apt-commands").exists())
             self.assertEqual((root / "forwarded").read_text().splitlines(), [
                 "--repository", "asurt-fsai/Simulation-27", "--branch", "testing", "--root", str(root),
                 "--maps", "all", "--manifest", str(root / "asurt-release.json"), "--skip-dependencies", "--no-shortcuts",
             ])
+
+    def test_noble_reuses_the_container_and_repairs_interrupted_packages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self.run_noble_install(root, existing=True, ipv4=False, skip_dependencies=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((root / "created").exists())
+            configuration = (root / "99-asurt-ubuntu2204").read_text()
+            self.assertIn('Acquire::ForceIPv4 "false";', configuration)
+            self.assertIn('Acquire::Retries "3";', configuration)
+            self.assertEqual((root / "apt-commands").read_text().splitlines(),
+                             ["update", "--fix-broken install -y"])
+            self.assertTrue((root / "forwarded").exists())
+
+    def test_noble_shows_the_container_error_when_bootstrap_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self.run_noble_install(root, existing=True, ready=False)
+            self.assertEqual(result.returncode, 11, result.stderr)
+            self.assertIn("E: Unable to reach the Ubuntu mirror", result.stderr)
+            self.assertFalse((root / "forwarded").exists())
+
+    def test_noble_checks_the_container_version_before_configuring_apt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self.run_noble_install(root, existing=True, jammy=False)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("container must use Ubuntu 22.04", result.stderr)
+            self.assertFalse((root / "99-asurt-ubuntu2204").exists())
+
+    def test_boost_hook_only_unmounts_the_affected_headers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self.run_noble_install(root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            config = root / "99-asurt-ubuntu2204"
+            if shutil.which("apt-config"):
+                dump = subprocess.check_output(["apt-config", "-c", str(config), "dump"], text=True)
+                self.assertIn('DPkg::Pre-Invoke:: "/bin/sh /etc/apt/asurt-boost-mounts.sh";', dump)
+            hook = root / "asurt-boost-mounts.sh"
+            paths = "/usr/include/boost/compute/"
+            mounted = ("detail/nvidia_compute_capability.hpp", "functional/detail/nvidia_popcount.hpp")
+            bin_path = root / "bin"
+            fake_mountpoint = bin_path / "mountpoint"
+            fake_mountpoint.write_text(
+                f'#!/bin/sh\n[ "$2" = "{paths}{mounted[0]}" ] || [ "$2" = "{paths}{mounted[1]}" ]\n')
+            fake_umount = bin_path / "umount"
+            fake_umount.write_text('#!/bin/sh\nprintf "%s\\n" "$2" >> "$FIXTURE_ROOT/unmounted"\n')
+            fake_mountpoint.chmod(0o755)
+            fake_umount.chmod(0o755)
+            subprocess.run(["sh", "-ec", 'PATH="$1/bin:$PATH" FIXTURE_ROOT="$1" sh "$2"', "test-hook",
+                            str(root), str(hook)], check=True)
+            self.assertEqual((root / "unmounted").read_text().splitlines(),
+                             [paths + header for header in mounted])
 
     def test_stage_only_removes_gazebo_from_installer_copy(self):
         installer = INSTALLER.read_text(encoding="utf-8")
