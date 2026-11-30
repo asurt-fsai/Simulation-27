@@ -444,8 +444,7 @@ def module_plan(entries=None, overrides=None, *, config=None, automatic_planner=
     effective = {}
     for module in entries:
         effective[module.name] = (
-            desired[module.name] and not (fake and module.name != fake
-                                          and module.stock_id in (*FAKE_PROVIDERS, "slam_cone_map"))
+            desired[module.name] and not (fake and module.name != fake and module.stock_id in FAKE_PROVIDERS)
             and not (controller and module.drives_vehicle and module.name != controller)
             and not (waiting_for_planner and module.name == controller and not relay_controller)
             and all(effective[dep] for dep in module.dependencies)
@@ -505,13 +504,14 @@ def owned_module_group(group, supervisor):
         return False
 
 
-def node_pids(module, *, group=None, supervisor=None):
+def node_pids(module, *, group=None, supervisor=None, session_log=None):
     """Resolve exact entrypoints, with a supervised-group fallback for local launch scripts."""
     expected = os.path.realpath(module.binary)
     found = []
     managed = []
     follow_group = module.local and owned_module_group(group, supervisor)
     uid = os.getuid()
+    session_env = os.fsencode(f"ASURT_SESSION_LOG={session_log}") if session_log else None
     for path in Path("/proc").iterdir():
         if not path.name.isdecimal():
             continue
@@ -525,7 +525,8 @@ def node_pids(module, *, group=None, supervisor=None):
             # arbitrary command text or a process with the same name.
             if any(arg.startswith("/") and os.path.realpath(arg) == expected
                    for arg in argv[:2]):
-                found.append(int(path.name))
+                if session_env is None or session_env in (path / "environ").read_bytes().split(b"\0"):
+                    found.append(int(path.name))
             elif follow_group and argv:
                 managed.append(int(path.name))
         except (OSError, PermissionError):
@@ -576,6 +577,8 @@ def live_states(session=None):
         running = report.get(module.name, {})
         group = running.get("group")
         pids = node_pids(module, group=group, supervisor=session.get("pid")) if group else []
+        if ready and not group and effective[module.name]:
+            pids = node_pids(module, session_log=session["log"])
         ram_kib = 0
         for pid in pids:
             try:
@@ -591,7 +594,7 @@ def live_states(session=None):
         status = ("running" if pids and effective[module.name] else
                   "stopping" if pids else
                   "disabled" if not desired[module.name] else
-                  f"using {fake_label}" if fake_label and module.stock_id in (*FAKE_PROVIDERS, "slam_cone_map")
+                  f"using {fake_label}" if fake_label and module.stock_id in FAKE_PROVIDERS
                   and not effective[module.name] else
                   f"using {labels[controller]}" if controller and module.drives_vehicle
                   and module.name != controller else

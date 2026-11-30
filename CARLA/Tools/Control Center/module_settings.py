@@ -245,6 +245,8 @@ class ModuleSettings:
         self.refresh_topics.configure(state="normal" if configure_inputs and not self.input_scan_running else "disabled")
         for widget in (*self.mode_pickers, *self.topic_pickers.values()):
             widget.configure(state="readonly" if configure_inputs else "disabled")
+        for button in self.remove_input_buttons:
+            button.configure(state="normal" if configure_inputs else "disabled")
 
     def configure_inputs_tab(self, panel):
         self.input_generation = 0
@@ -266,7 +268,7 @@ class ModuleSettings:
         panel.rowconfigure(0, weight=1)
         actions = ttk.Frame(panel)
         actions.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
-        self.add_subscription = ttk.Button(actions, text="Add subscription…", command=self.add_input_topic)
+        self.add_subscription = ttk.Button(actions, text="Add remap row…", command=self.add_input_topic)
         self.add_subscription.pack(side="left", padx=(0, 6))
         self.refresh_topics = ttk.Button(actions, text="Refresh ROS topics", command=self.queue_input_scan)
         self.refresh_topics.pack(side="left")
@@ -295,6 +297,7 @@ class ModuleSettings:
             topic = self.variables["planner_input_topic"].get().strip()
             if self.is_controller() and module_inputs.TOPIC.fullmatch(topic):
                 self.input_slots[topic] = module_inputs.PATH
+                self.detected_input_slots.add(topic)
             self.render_inputs()
             self.update_actions()
             if (self.selected or self.pending_import) and self.input_scan_generation != self.input_generation:
@@ -308,9 +311,12 @@ class ModuleSettings:
         stock_id = stock.name if stock else None
         settings = self.input_context()
         builtin = stock_id if not (settings.get("standalone") or self.pending_import) else None
-        self.input_slots = dict(module_inputs.BUILTIN_TOPICS.get(builtin, {}), **self.scanned_inputs)
+        builtin_inputs = module_inputs.BUILTIN_TOPICS.get(builtin, {})
+        self.detected_input_slots = set(builtin_inputs)
+        self.input_slots = dict(builtin_inputs, **self.scanned_inputs)
         if topic := self.variables["planner_input_topic"].get().strip():
             self.input_slots[topic] = module_inputs.PATH
+            self.detected_input_slots.add(topic)
         for topic in self.input_selection.get("topics", {}):
             self.input_slots.setdefault(topic, "")
         self.render_inputs()
@@ -324,17 +330,23 @@ class ModuleSettings:
             child.destroy()
         self.topic_pickers = {}
         self.mode_pickers = []
+        self.remove_input_buttons = []
         row = 0
         for parameter, mode in modes.items():
-            choices = {"Use module default": "", **{label: option for option, label in mode["choices"].items()}}
+            labels = dict(mode["choices"])
+            custom_cones = mode is module_inputs.CONE_MODES["input_source"]
+            if custom_cones and (topic := self.input_selection.get("topics", {}).get("/map/global_cones")):
+                labels["map"] = f"Global cones ({topic})"
+            choices = {"Use module default": "", **{label: option for option, label in labels.items()}}
             selected = self.input_selection.get("modes", {}).get(parameter, "")
-            combo = ttk.Combobox(self.input_rows, values=list(choices), state="readonly")
+            options = (*choices, "Custom global cones…") if custom_cones else tuple(choices)
+            combo = ttk.Combobox(self.input_rows, values=options, state="readonly")
             combo.set(next((label for label, option in choices.items() if option == selected), "Use module default"))
             ttk.Label(self.input_rows, text=mode["label"]).grid(row=row, column=0, sticky="w", padx=(0, 10), pady=4)
             combo.grid(row=row, column=1, sticky="ew", pady=4)
             combo.bind("<<ComboboxSelected>>",
                        lambda _event, key=parameter, widget=combo, options=choices:
-                       self.set_input("modes", key, options[widget.get()]))
+                       self.choose_input_mode(key, widget.get(), options))
             self.mode_pickers.append(combo)
             row += 1
         for source, kind in sorted(self.input_slots.items()):
@@ -350,6 +362,11 @@ class ModuleSettings:
                     row=row + 1, column=1, sticky="w", pady=(0, 4))
             self.topic_pickers[source] = combo
             combo.bind("<<ComboboxSelected>>", lambda _event, topic=source: self.choose_input_topic(topic))
+            if source not in self.detected_input_slots:
+                button = ttk.Button(self.input_rows, text="Remove",
+                                    command=lambda topic=source: self.remove_input_topic(topic))
+                button.grid(row=row, column=2, padx=(6, 0), sticky="e")
+                self.remove_input_buttons.append(button)
             row += 2
         if not row:
             message = "No ROS subscriptions detected." if self.selected or self.editable else "Select a module."
@@ -377,24 +394,42 @@ class ModuleSettings:
         self.inputs_dirty = True
         self.update_actions()
 
-    def choose_input_topic(self, source):
-        value = self.topic_pickers[source].get()
-        if value == "Custom topic…":
-            current = self.input_selection.get("topics", {}).get(source, "")
-            value = simpledialog.askstring("Custom topic", "Topic to subscribe to", initialvalue=current, parent=self.window)
-            if value is None:
-                self.update_topic_picker(source)
-                return
+    def ask_input_topic(self, source, title, prompt):
+        current = self.input_selection.get("topics", {}).get(source, "")
+        value = simpledialog.askstring(title, prompt, initialvalue=current, parent=self.window)
+        if value is not None:
             value = value.strip()
             if not module_inputs.TOPIC.fullmatch(value):
                 messagebox.showerror("Module inputs", "Enter an absolute ROS topic such as /test/landmarks.", parent=self.window)
+                return None
+        return value
+
+    def choose_input_mode(self, parameter, label, choices):
+        if label in choices:
+            self.set_input("modes", parameter, choices[label])
+            return
+        source = "/map/global_cones"
+        topic = self.ask_input_topic(source, "Custom global cones", "Topic publishing cones in the map frame")
+        if topic is not None:
+            self.set_input("topics", source, "" if topic == source else topic)
+            self.set_input("modes", parameter, "map")
+        self.render_inputs()
+        self.update_actions()
+
+    def choose_input_topic(self, source):
+        value = self.topic_pickers[source].get()
+        if value == "Custom topic…":
+            value = self.ask_input_topic(source, "Custom topic", "Topic to subscribe to")
+            if value is None:
                 self.update_topic_picker(source)
                 return
         self.set_input("topics", source, "" if value == source or value.startswith("Default (") else value)
-        self.update_topic_picker(source)
+        self.render_inputs()
+        self.update_actions()
 
     def add_input_topic(self):
-        source = simpledialog.askstring("Add subscription", "Original topic used by the module", parent=self.window)
+        source = simpledialog.askstring("Add remap row", "Original topic the module already subscribes to",
+                                        parent=self.window)
         if source is None:
             return
         source = source.strip()
@@ -407,6 +442,12 @@ class ModuleSettings:
         self.render_inputs()
         self.update_actions()
         self.topic_pickers[source].focus_set()
+
+    def remove_input_topic(self, source):
+        self.input_slots.pop(source, None)
+        self.set_input("topics", source, "")
+        self.render_inputs()
+        self.update_actions()
 
     def queue_input_scan(self):
         self.input_scan_generation = self.input_generation
@@ -456,8 +497,11 @@ class ModuleSettings:
             if generation == self.input_generation:
                 saved = self.sources.get(self.selected, {}).get("input_settings", {})
                 original = {target: source for source, target in saved.get("topics", {}).items()}
+                live = {original.get(topic, topic): kind for topic, kind in live.items()}
+                self.detected_input_slots.update(scanned)
+                self.detected_input_slots.update(live)
                 self.input_slots.update(scanned)
-                self.input_slots.update({original.get(topic, topic): kind for topic, kind in live.items()})
+                self.input_slots.update(live)
                 self.input_modes.update(modes)
                 self.input_publishers = publishers
                 self.render_inputs()

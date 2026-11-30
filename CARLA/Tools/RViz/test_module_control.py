@@ -46,6 +46,17 @@ class ModuleSwitchTests(unittest.TestCase):
         self.assertIn('input_source:="perception"', perception.command())
         self.assertEqual(planner("auto")[0].dependencies, ())
 
+    def test_cone_mapper_can_run_alongside_fake_map(self):
+        entries = mod.definitions({})
+        enabled = {"slam_fake": True, "slam_cone_map": True, "zed_converter": True, "zed2i": True}
+        _, _, effective = mod.module_plan(entries, enabled)
+        self.assertTrue(effective["slam_fake"])
+        self.assertTrue(effective["slam_cone_map"])
+
+        _, _, effective = mod.module_plan(entries, dict(enabled, zed_converter=False))
+        self.assertTrue(effective["slam_fake"])
+        self.assertFalse(effective["slam_cone_map"])
+
     def test_new_controller_keeps_independent_input_remaps_and_routes_selected_path(self):
         entries = mod.definitions({
             "team_controller": {"binary": "/tmp/team_controller", "label": "Team Controller",
@@ -384,6 +395,27 @@ node->create_subscription<nav_msgs::msg::Path>("/tracking_path", 10, cb);
         for pid in mod.node_pids(zed):
             argv = (Path("/proc") / str(pid) / "cmdline").read_bytes().split(b"\0")
             self.assertIn(zed.binary.encode(), argv[:2])
+
+    def test_status_reports_memory_for_an_exact_process_in_the_active_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            script = folder / "mapper.py"
+            script.write_text("import sys\nsys.stdin.read()\n")
+            module = mod.Module("test_mapper", str(script), None, "/test/global_cones",
+                                "-", "SLAM", "Test Mapper", True)
+            session = {"phase": "ready", "pid": os.getpid(), "log": directory, "module_config": directory}
+            with subprocess.Popen([sys.executable, str(script)], stdin=subprocess.PIPE,
+                                  env=dict(os.environ, ASURT_SESSION_LOG=directory)) as process:
+                try:
+                    with mock.patch.object(mod, "definitions", return_value=[module]):
+                        status = mod.live_states(session)["modules"][0]
+                        other_session = mod.live_states(dict(session, log=str(folder / "other")))["modules"][0]
+                    self.assertEqual(status["pids"], [process.pid])
+                    self.assertEqual(status["status"], "running")
+                    self.assertGreater(status["memory_mib"], 0)
+                    self.assertEqual(other_session["pids"], [])
+                finally:
+                    process.terminate()
 
     def test_status_follows_a_supervised_local_launcher_after_exec(self):
         entries = mod.definitions({"local_mpc": {"binary": "/tmp/asurt-test-mpc-launch.sh",
