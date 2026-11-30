@@ -29,6 +29,24 @@ CLOCK = "rosgraph_msgs/msg/Clock"
 MODE = "std_msgs/msg/Bool"
 CLOUD = "sensor_msgs/msg/PointCloud2"
 GOAL = "geometry_msgs/msg/PoseStamped"
+BUILTIN_PUBLISHERS = {
+    "/clock": CLOCK, "/odom": ODOMETRY, "/zed/zed_node/odom": ODOMETRY,
+    "/slam/lidar/odom": ODOMETRY, "/slam/lidar/normalized_odom": ODOMETRY,
+    "/sim/feedback/autonomous_mode": MODE, "/goal_pose": GOAL,
+    "/velodyne_points": CLOUD, "/filtered_points": CLOUD,
+    "/zed/zed_node/obj_det/objects": "zed_msgs/msg/ObjectsStamped",
+    "/perception_landmarks": LANDMARKS, "/lidar/cones": LANDMARKS, "/map/global_cones": LANDMARKS,
+    **{f"/planning/{planner}/path": PATH for planner in
+       ("classical", "acceleration", "skidpad", "deep_learning", "goal_pose", "track_goal")},
+}
+INPUT_LABELS = {
+    "/clock": "Simulation clock", "/odom": "Odometry", "/velodyne_points": "LiDAR point cloud",
+    "/perception_landmarks": "Perception landmarks", "/map/global_cones": "Global cones",
+    "/zed/zed_node/obj_det/objects": "ZED detections",
+}
+LANDMARK_FRAMES = {
+    "/perception_landmarks": "base_link", "/lidar/cones": "velodyne", "/map/global_cones": "map",
+}
 CONE_INPUTS = {"/perception_landmarks": LANDMARKS, "/map/global_cones": LANDMARKS, "/odom": ODOMETRY}
 BUILTIN_TOPICS = {name: CONE_INPUTS for name in CONE_PLANNERS}
 BUILTIN_TOPICS.update({
@@ -55,6 +73,24 @@ BUILTIN_TOPICS.update({
     "control_pure_pursuit_auto": {"/odom": ODOMETRY, "/sim/feedback/autonomous_mode": MODE},
     "control_stanley_auto": {"/odom": ODOMETRY, "/sim/feedback/autonomous_mode": MODE},
 })
+
+
+def topic_choices(source, kind, publishers, *, outputs=(), controller=False):
+    """Offer topics with a compatible type, including bundled publishers while offline."""
+    sources = dict(BUILTIN_PUBLISHERS, **publishers)
+    if not re.fullmatch(r"\w+/msg/\w+", kind):
+        kind = sources.get(source)
+    if not kind:
+        return ()
+    frame = LANDMARK_FRAMES.get(source)
+    compatible = (
+        topic for topic, offered_type in sources.items()
+        if offered_type == kind and topic != source and topic not in outputs and topic not in GRAPH_INTERNALS
+        and not topic.startswith(("/asurt/control/", "/asurt/fs26/"))
+        and not (controller and topic == PREVIEW_PATH)
+        and (not frame or LANDMARK_FRAMES.get(topic, frame) == frame)
+    )
+    return tuple(sorted(compatible, key=lambda topic: (topic not in publishers, topic)))
 
 
 def validate_modes(modes):

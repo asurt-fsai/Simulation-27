@@ -13,6 +13,22 @@ import slam_settings
 
 
 class ModuleSwitchTests(unittest.TestCase):
+    def test_topic_dropdowns_offer_bundled_and_live_compatible_publishers(self):
+        publishers = {"/bag/points": module_inputs.CLOUD, "/bag/image": "sensor_msgs/msg/Image",
+                      "/lidar/private_output": module_inputs.CLOUD}
+        cloud = module_inputs.topic_choices("/velodyne_points", module_inputs.CLOUD, publishers,
+                                           outputs=("/lidar/private_output",))
+        self.assertEqual(cloud, ("/bag/points", "/filtered_points"))
+        self.assertEqual(module_inputs.topic_choices("/perception_landmarks", module_inputs.LANDMARKS,
+                                                     {"/bag/local_cones": module_inputs.LANDMARKS}),
+                         ("/bag/local_cones",))
+        paths = module_inputs.topic_choices("/path", module_inputs.PATH,
+                                          {module_inputs.PREVIEW_PATH: module_inputs.PATH,
+                                           "/asurt/control/reference_path": module_inputs.PATH}, controller=True)
+        self.assertIn("/planning/skidpad/path", paths)
+        self.assertNotIn(module_inputs.PREVIEW_PATH, paths)
+        self.assertNotIn("/asurt/control/reference_path", paths)
+
     def test_cone_source_switches_the_dependency_and_ros_parameter(self):
         def planner(mode, topics=None):
             entries, _, enabled = mod.module_plan(mod.definitions({
