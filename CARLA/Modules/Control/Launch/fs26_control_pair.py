@@ -26,7 +26,8 @@ class PlannerInput(Node):
         self.listener = TransformListener(self.buffer, self)
         self.output = self.create_publisher(RosPath, "/asurt/fs26/control/path", 10)
         self.odometry = self.create_publisher(Odometry, "/asurt/fs26/control/odom", 10)
-        self.create_subscription(Odometry, "/odom", self.odometry.publish, qos_profile_sensor_data)
+        self.create_subscription(Odometry, os.environ.get("ASURT_FS26_ODOM_INPUT", "/odom"),
+                                 self.odometry.publish, qos_profile_sensor_data)
         self.topic = None
         self.input = None
         self.create_timer(0.5, self.select_path)
@@ -38,7 +39,9 @@ class PlannerInput(Node):
         except (OSError, ValueError, KeyError) as error:
             self.get_logger().error(str(error), throttle_duration_sec=5.0)
             selected, available = "", {}
-        if selected:
+        if explicit := os.environ.get("ASURT_FS26_PATH_INPUT"):
+            topic = explicit
+        elif selected:
             topic = selected if selected in available else None
         else:
             live = [name for name in available if self.get_publishers_info_by_topic(name)]

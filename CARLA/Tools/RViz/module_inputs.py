@@ -1,0 +1,298 @@
+"""Input contracts and read-only ROS source discovery for Module Settings."""
+
+import ast
+import json
+import os
+from pathlib import Path
+import re
+import time
+
+
+TOPIC = re.compile(r"/[a-zA-Z_][a-zA-Z0-9_]*(?:/[a-zA-Z_][a-zA-Z0-9_]*)*")
+PARAMETER = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
+CHOICE = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
+GRAPH_INTERNALS = {"/parameter_events", "/rosout", "/tf", "/tf_static"}
+PREVIEW_PATH = "/planning/deep_learning/raw_path"
+CONE_PLANNERS = {"planning_classical", "planning_acceleration", "planning_skidpad", "planning_deep_learning"}
+CONE_MODES = {"input_source": {
+    "label": "Cone source",
+    "choices": {
+        "perception": "Perception landmarks (/perception_landmarks)",
+        "map": "Global cones (/map/global_cones)",
+        "auto": "Automatic",
+    },
+}}
+LANDMARKS = "asurt_msgs/msg/LandmarkArray"
+ODOMETRY = "nav_msgs/msg/Odometry"
+PATH = "nav_msgs/msg/Path"
+CLOCK = "rosgraph_msgs/msg/Clock"
+MODE = "std_msgs/msg/Bool"
+CLOUD = "sensor_msgs/msg/PointCloud2"
+GOAL = "geometry_msgs/msg/PoseStamped"
+CONE_INPUTS = {"/perception_landmarks": LANDMARKS, "/map/global_cones": LANDMARKS, "/odom": ODOMETRY}
+BUILTIN_TOPICS = {name: CONE_INPUTS for name in CONE_PLANNERS}
+BUILTIN_TOPICS.update({
+    "zed2i": {"/clock": CLOCK, "/odom": ODOMETRY},
+    "velodyne": {"/clock": CLOCK},
+    "zed_converter": {"/zed/zed_node/obj_det/objects": "zed_msgs/msg/ObjectsStamped", "/slam/distance": "std_msgs/msg/Float32"},
+    "lidar_cones": {"/velodyne_points": CLOUD},
+    "slam_lidar": {"/velodyne_points": CLOUD},
+    "slam_camera": {"/perception_landmarks": LANDMARKS, "/odom": ODOMETRY, "/slam/camera/map_id": "std_msgs/msg/String"},
+    "slam_cone_map": {"/perception_landmarks": LANDMARKS, "/zed/zed_node/path_map": PATH},
+    "slam_fusion": {"/perception_landmarks": LANDMARKS, "/lidar/cones": LANDMARKS, "/odom": ODOMETRY,
+                    "/slam/lidar/normalized_odom": ODOMETRY},
+    "slam_trajectory": {"/odom": ODOMETRY},
+    "slam_fake": {"/clock": CLOCK},
+    "slam_fake_slam": {"/clock": CLOCK},
+    "planning_goal_pose": {"/goal_pose": GOAL, "/planning/classical/path": PATH, "/planning/goal_pose/cancel": MODE},
+    "planning_track_goal": {"/map/global_cones": LANDMARKS, "/odom": ODOMETRY, "/goal_pose": GOAL,
+                            "/slam/cone_map_status": "std_msgs/msg/String", "/planning/track_goal/cancel": MODE},
+    "control_fs26_simple": {"/path": PATH},
+    "control_fs26_adaptive": {"/path": PATH, "/zed/zed_node/odom": ODOMETRY},
+    "control_pure_pursuit": {"/odom": ODOMETRY, "/sim/feedback/autonomous_mode": MODE, "/planning/goal_pose/path": PATH},
+    "control_stanley": {"/odom": ODOMETRY, "/sim/feedback/autonomous_mode": MODE, "/planning/track_goal/path": PATH,
+                        "/planning/track_goal/status": "std_msgs/msg/String"},
+    "control_pure_pursuit_auto": {"/odom": ODOMETRY, "/sim/feedback/autonomous_mode": MODE},
+    "control_stanley_auto": {"/odom": ODOMETRY, "/sim/feedback/autonomous_mode": MODE},
+})
+
+
+def validate_modes(modes):
+    if not isinstance(modes, dict):
+        raise ValueError("Input modes must be an object.")
+    for parameter, mode in modes.items():
+        if not PARAMETER.fullmatch(parameter) or not isinstance(mode, dict):
+            raise ValueError(f"Invalid input mode parameter: {parameter}")
+        label, choices = mode.get("label"), mode.get("choices")
+        if not isinstance(label, str) or not label.strip() or not isinstance(choices, dict) or not choices:
+            raise ValueError(f"Input mode {parameter} needs a label and choices.")
+        if any(not CHOICE.fullmatch(choice) or not isinstance(text, str) or not text.strip()
+               or text == "Use module default"
+               for choice, text in choices.items()) or len(set(choices.values())) != len(choices):
+            raise ValueError(f"Invalid or duplicate choices for input mode {parameter}.")
+    return modes
+
+
+def capabilities(stock, settings):
+    imported = settings.get("standalone") or settings.get("github") or settings.get("zip")
+    modes = {} if imported or stock not in CONE_PLANNERS else CONE_MODES
+    return dict(validate_modes(settings.get("input_modes", {})), **modes)
+
+
+def read_metadata(folder):
+    file = Path(folder) / "asurt-module.json"
+    if not file.is_file():
+        return {}, {}
+    data = json.loads(file.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return {}, {}
+    topics = data.get("input_topics", {})
+    if not isinstance(topics, dict) or any(
+            not TOPIC.fullmatch(topic) or not isinstance(kind, str)
+            or not re.fullmatch(r"\w+/msg/\w+", kind) for topic, kind in topics.items()):
+        raise ValueError("Module input_topics must map absolute subscriptions to ROS message types.")
+    return topics, validate_modes(data.get("input_modes", {}))
+
+
+def selections(settings, stock=None):
+    modes = capabilities(stock, settings)
+    selected = settings.get("input_settings", {})
+    if not isinstance(selected, dict):
+        raise ValueError("Input settings must be an object.")
+    parameters, topics = selected.get("modes", {}), selected.get("topics", {})
+    if not isinstance(parameters, dict) or not isinstance(topics, dict):
+        raise ValueError("Input modes and topic overrides must be objects.")
+    for parameter, choice in parameters.items():
+        if not isinstance(choice, str) or parameter not in modes or choice not in modes[parameter]["choices"]:
+            raise ValueError(f"Choose a supported input mode for {parameter}.")
+    for source, target in topics.items():
+        if not isinstance(target, str) or not TOPIC.fullmatch(source) or not TOPIC.fullmatch(target):
+            raise ValueError("Input topic overrides require absolute ROS topic names.")
+        if source == settings.get("topic") or source == settings.get("drive_topic"):
+            raise ValueError(f"{source} is a module output. Choose a subscription to remap.")
+        if source.startswith(("/asurt/control/", "/asurt/fs26/")) or target.startswith(("/asurt/control/", "/asurt/fs26/")):
+            raise ValueError("Choose a public ROS topic for the module input.")
+        if target == PREVIEW_PATH and (settings.get("drive_topic") or str(settings.get("group", "")).casefold() == "control"):
+            raise ValueError("Choose a validated path topic for the controller input.")
+    return parameters, topics
+
+
+def symbol(node):
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return f"{symbol(node.value)}.{node.attr}"
+    return ""
+
+
+def literal(node):
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
+
+
+def python_inputs(source):
+    tree = ast.parse(source)
+    bindings, defaults, types = {}, {}, {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.endswith(".msg"):
+            for item in node.names:
+                types[item.asname or item.name] = f"{node.module.replace('.', '/')}/{item.name}"
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+            for target in node.targets if isinstance(node, ast.Assign) else (node.target,):
+                if name := symbol(target):
+                    bindings.setdefault(name, []).append(node.value)
+        if isinstance(node, ast.Call) and symbol(node.func).endswith(".declare_parameter") and len(node.args) >= 2:
+            defaults[literal(node.args[0])] = node.args[1]
+        if isinstance(node, ast.Tuple) and len(node.elts) == 2 and TOPIC.fullmatch(literal(node.elts[1])):
+            defaults.setdefault(literal(node.elts[0]), node.elts[1])
+        if isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if TOPIC.fullmatch(literal(value)):
+                    defaults.setdefault(literal(key), value)
+
+    def topic(node, depth=0):
+        if depth >= 7:
+            return ""
+        if value := literal(node):
+            return value
+        if isinstance(node, ast.Attribute) and node.attr == "value":
+            return topic(node.value, depth + 1)
+        if isinstance(node, ast.Call) and node.args:
+            name = symbol(node.func)
+            if name in {"str", "p"} or name.endswith((".get_parameter", ".declare_parameter")):
+                value = node.args[0] if name == "str" else defaults.get(literal(node.args[0]))
+                return topic(value, depth + 1)
+        if isinstance(node, ast.Subscript) and (key := literal(node.slice)):
+            return topic(defaults.get(key), depth + 1)
+        values = {topic(value, depth + 1) for value in bindings.get(symbol(node), ())}
+        return next(iter(values)) if len(values) == 1 else ""
+
+    def parameter_name(node, depth=0):
+        if depth >= 5:
+            return ""
+        if isinstance(node, ast.Attribute) and node.attr == "value":
+            return parameter_name(node.value, depth + 1)
+        if isinstance(node, ast.Call) and node.args:
+            function = symbol(node.func)
+            if function == "str":
+                return parameter_name(node.args[0], depth + 1)
+            if function == "p" or function.endswith((".get_parameter", ".declare_parameter")):
+                return literal(node.args[0])
+        nodes = bindings.get(symbol(node), ())
+        return parameter_name(nodes[0], depth + 1) if len(nodes) == 1 else ""
+
+    inputs = {}
+    outputs = set()
+    modes = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If) and isinstance(node.test, ast.Compare) and len(node.test.ops) == 1:
+            test = node.test
+            collection = test.comparators[0]
+            if (isinstance(test.ops[0], ast.NotIn) and isinstance(collection, (ast.Tuple, ast.List, ast.Set))
+                    and any(isinstance(statement, ast.Raise) for statement in node.body)):
+                key = parameter_name(test.left)
+                values = [literal(value) for value in collection.elts]
+                if (key and (key.endswith("_source") or key == "input_mode") and PARAMETER.fullmatch(key)
+                        and values and all(CHOICE.fullmatch(value) for value in values)):
+                    modes[key] = {"label": key.replace("_", " ").title(),
+                                  "choices": {value: value.replace("_", " ").title() for value in values}}
+        if not isinstance(node, ast.Call):
+            continue
+        function = symbol(node.func)
+        if function.endswith((".create_subscription", ".create_publisher")):
+            named = {item.arg: item.value for item in node.keywords}
+            kind = node.args[0] if node.args else named.get("msg_type")
+            address = node.args[1] if len(node.args) >= 2 else named.get("topic")
+        elif function.endswith(".Subscriber") and len(node.args) >= 3:
+            kind, address = node.args[1:3]
+        else:
+            continue
+        value = topic(address)
+        if TOPIC.fullmatch(value):
+            if function.endswith(".create_publisher"):
+                outputs.add(value)
+            else:
+                inputs[value] = types.get(symbol(kind), symbol(kind))
+    return {name: kind for name, kind in inputs.items() if name not in outputs}, modes
+
+
+CPP_INPUT = re.compile(r'create_subscription\s*<\s*([\w:]+)\s*>\s*\(\s*"(/[^"\s]+)"')
+SKIP = {"build", "install", "log", "test", "tests", "examples", "third_party", "vendor", "__pycache__"}
+
+
+def scan_inputs(folder):
+    """Scan subscription declarations without importing or executing module code."""
+    explicit_inputs, explicit_modes = read_metadata(folder)
+    inputs, modes = {}, {}
+    visited, inspected = 0, 0
+    for root, dirs, names in os.walk(folder):
+        dirs[:] = sorted(name for name in dirs if name not in SKIP and not name.startswith("."))
+        visited += 1
+        if visited > 120:
+            break
+        for name in sorted(names):
+            if not name.endswith((".py", ".cpp", ".hpp", ".cc", ".cxx")) or name.startswith("test_"):
+                continue
+            inspected += 1
+            if inspected > 200:
+                return dict(inputs, **explicit_inputs), dict(modes, **explicit_modes)
+            path = Path(root) / name
+            try:
+                if path.is_symlink() or path.stat().st_size > 256_000:
+                    continue
+                data = path.read_text(encoding="utf-8")
+                if path.suffix == ".py":
+                    found, parameters = python_inputs(data)
+                    modes.update(parameters)
+                else:
+                    data = re.sub(r"/\*.*?\*/|//[^\n]*", "", data, flags=re.DOTALL)
+                    found = {topic: kind.replace("::", "/") for kind, topic in CPP_INPUT.findall(data)
+                             if TOPIC.fullmatch(topic)}
+            except (OSError, SyntaxError, UnicodeError, ValueError, RecursionError):
+                continue
+            for topic, kind in found.items():
+                if topic not in GRAPH_INTERNALS:
+                    inputs.setdefault(topic, kind)
+    return dict(inputs, **explicit_inputs), dict(modes, **explicit_modes)
+
+
+def live_inputs(output, drive, domain):
+    """Read the graph only when one node owns a registered module output."""
+    from rclpy.context import Context
+    from rclpy.node import Node, NodeNameNonExistentError
+
+    context = Context()
+    context.init(args=[], domain_id=domain)
+    node = None
+    try:
+        node = Node(f"asurt_input_scan_{os.getpid()}", context=context, start_parameter_services=False)
+        stop = time.monotonic() + 1.2
+        subscriptions = {}
+        while True:
+            owners = set()
+            for topic in dict.fromkeys(filter(None, (output, drive))):
+                owners = {(item.node_name, item.node_namespace) for item in node.get_publishers_info_by_topic(topic)
+                          if item.node_name not in ("", "asurt_controller_relay") and item.node_namespace.startswith("/")}
+                if owners:
+                    break
+            subscriptions = {}
+            if len(owners) == 1:
+                owner = owners.pop()
+                if node.get_node_names_and_namespaces().count(owner) == 1:
+                    try:
+                        owned_outputs = dict(node.get_publisher_names_and_types_by_node(*owner))
+                        subscriptions = {name: kinds[0] for name, kinds in node.get_subscriber_names_and_types_by_node(*owner)
+                                         if len(kinds) == 1 and name not in GRAPH_INTERNALS
+                                         and name not in owned_outputs
+                                         and not name.startswith(("/asurt/control/", "/asurt/fs26/"))}
+                    except NodeNameNonExistentError:
+                        pass
+            if time.monotonic() >= stop:
+                break
+            time.sleep(.08)
+        publishers = {name: kinds[0] for name, kinds in node.get_topic_names_and_types()
+                      if len(kinds) == 1 and node.count_publishers(name)}
+        return subscriptions, publishers
+    finally:
+        if node is not None:
+            node.destroy_node()
+        context.try_shutdown()

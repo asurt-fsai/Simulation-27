@@ -15,6 +15,7 @@ import xml.etree.ElementTree as ET
 
 import github_modules
 import module_control
+import module_inputs
 import slam_settings
 
 
@@ -73,10 +74,13 @@ class ModuleSettings:
             if key in ("binary", "setup"):
                 ttk.Button(form, text="Browse…", command=lambda k=key: self.browse(k)).grid(
                     row=row * 2 + 1, column=1, padx=(6, 0), sticky="n")
+            if key == "arguments":
+                inputs = ttk.Button(form, text="Inputs…", command=self.edit_inputs)
+                inputs.grid(row=row * 2, column=1, rowspan=2, padx=(6, 0), sticky="s")
 
         footer = ttk.Frame(panel)
         footer.grid(row=1, columnspan=2, sticky="ew", pady=(8, 0))
-        self.actions = {}
+        self.actions = {"Inputs": inputs}
         for title, action in (
             ("Add module", self.add), ("Update module", self.update), ("Save", self.save),
             ("Use bundled build", self.restore), ("Remove module", self.remove), ("Close", self.close),
@@ -202,6 +206,9 @@ class ModuleSettings:
         self.selected = selected
         self.editable = editable
         self.pending_import = {kind: values[kind] for kind in ("github", "zip") if values.get(kind)}
+        self.input_selection = values.get("input_settings", {})
+        self.input_modes = values.get("input_modes", {})
+        self.scanned_inputs = values.get("scanned_inputs", {})
         for key, variable in self.variables.items():
             variable.set(values.get(key, ""))
             self.entries[key].configure(state="normal" if editable else "readonly")
@@ -215,10 +222,207 @@ class ModuleSettings:
             "Add module": True, "Update module": bool(self.selected), "Save": self.editable,
             "Use bundled build": bool(stock), "Remove module": bool(self.selected), "Build": buildable,
             "Close": True,
+            "Inputs": bool(self.selected or self.editable),
         }
         for name, button in self.actions.items():
             button.configure(state="normal" if enabled[name] and not self.busy else "disabled")
         self.list.configure(state="disabled" if self.busy else "normal")
+
+    def edit_inputs(self):
+        name = self.selected
+        stock = self.stock(name)
+        stock_id = stock.name if stock else None
+        settings = dict(self.sources.get(name, {}), **self.pending_import,
+                        input_modes=self.input_modes, input_settings=self.input_selection)
+        settings.update({key: self.variables[key].get().strip() for key in ("topic", "drive_topic", "group")})
+        builtin = stock_id if not (settings.get("standalone") or self.pending_import) else None
+        detected = dict(module_inputs.BUILTIN_TOPICS.get(builtin, {}), **self.scanned_inputs)
+        if topic := self.variables["planner_input_topic"].get().strip():
+            detected[topic] = module_inputs.PATH
+        try:
+            if self.pending_import or self.sources.get(name, {}).get("binary"):
+                try:
+                    folder = self.source_folder()
+                except ValueError:
+                    folder = None
+                if folder and (folder / "package.xml").is_file():
+                    topics, declared_modes = module_inputs.scan_inputs(folder)
+                    detected.update(topics)
+                    settings["input_modes"] = dict(settings["input_modes"], **declared_modes)
+            modes = module_inputs.capabilities(stock_id, settings)
+            parameters, existing = module_inputs.selections(settings, stock_id)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Module inputs", str(error), parent=self.window)
+            return
+
+        changes = existing.copy()
+        detected.update({topic: detected.get(topic, "") for topic in changes})
+        for topic in (settings["topic"], settings["drive_topic"]):
+            detected.pop(topic, None)
+        dialog = tk.Toplevel(self.window)
+        dialog.title(f"Inputs · {self.variables['label'].get() or name or 'New module'}")
+        dialog.transient(self.window)
+        dialog.minsize(640, 350)
+        panel = ttk.Frame(dialog, padding=12)
+        panel.pack(fill="both", expand=True)
+        panel.columnconfigure(1, weight=1)
+        selectors = {}
+        default = "Use module default"
+        for row, (parameter, mode) in enumerate(modes.items()):
+            ttk.Label(panel, text=mode["label"]).grid(row=row, column=0, sticky="w", padx=(0, 8))
+            choices = {default: "", **{label: option for option, label in mode["choices"].items()}}
+            entry = ttk.Combobox(panel, values=list(choices), state="readonly")
+            entry.set(next(label for label, choice in choices.items() if choice == parameters.get(parameter, "")))
+            entry.grid(row=row, column=1, columnspan=2, sticky="ew", pady=(0, 6))
+            selectors[parameter] = entry, choices
+
+        row = len(selectors)
+        table = ttk.Treeview(panel, columns=("type", "source"), selectmode="browse", height=7)
+        table.heading("#0", text="Module input")
+        table.heading("type", text="ROS message type")
+        table.heading("source", text="Read from")
+        for column, width in (("#0", 205), ("type", 180), ("source", 205)):
+            table.column(column, width=width)
+        table.grid(row=row, column=0, columnspan=2, sticky="nsew")
+        scroll = ttk.Scrollbar(panel, orient="vertical", command=table.yview)
+        table.configure(yscrollcommand=scroll.set)
+        scroll.grid(row=row, column=2, sticky="ns")
+        panel.rowconfigure(row, weight=1)
+
+        target = ttk.Combobox(panel, state="disabled")
+        ttk.Label(panel, text="Read selected input from").grid(row=row + 1, column=0, sticky="w", pady=(8, 0))
+        target.grid(row=row + 1, column=1, columnspan=2, sticky="ew", pady=(8, 0))
+        status = tk.StringVar(dialog)
+        ttk.Label(panel, textvariable=status, wraplength=600).grid(row=row + 2, columnspan=3, sticky="w", pady=5)
+        publishers = {}
+        current = ""
+
+        def render():
+            table.delete(*table.get_children())
+            for topic, kind in sorted(detected.items()):
+                table.insert("", "end", iid=topic, text=topic, values=(kind, changes.get(topic, topic)))
+
+        def remember():
+            if current:
+                value = target.get().strip()
+                if value and value != current:
+                    changes[current] = value
+                else:
+                    changes.pop(current, None)
+                if table.exists(current):
+                    table.set(current, "source", changes.get(current, current))
+
+        def select(_event=None):
+            nonlocal current
+            remember()
+            current = next(iter(table.selection()), "")
+            kind = detected.get(current)
+            target.configure(state="normal" if current else "disabled",
+                             values=sorted({current} | {name for name, value in publishers.items()
+                                                        if kind and value == kind and name not in module_inputs.GRAPH_INTERNALS}))
+            target.set(changes.get(current, current))
+
+        def add_topic():
+            topic = simpledialog.askstring("Add ROS input", "Original subscription topic", parent=dialog)
+            if topic is None:
+                return
+            topic = topic.strip()
+            if not module_inputs.TOPIC.fullmatch(topic) or topic in (settings["topic"], settings["drive_topic"]):
+                messagebox.showerror("Module inputs", "Enter an absolute subscription topic.", parent=dialog)
+                return
+            if not table.exists(topic):
+                detected[topic] = ""
+                table.insert("", "end", iid=topic, text=topic, values=("", topic))
+            table.selection_set(topic)
+            table.see(topic)
+            select()
+            target.focus_set()
+
+        def scan():
+            scan_button.configure(state="disabled")
+            status.set("Scanning the ROS graph…")
+            result = Queue()
+
+            def work():
+                try:
+                    domain = int(os.environ.get("ROS_DOMAIN_ID", "46"))
+                    result.put((module_inputs.live_inputs(settings["topic"], settings["drive_topic"], domain), ""))
+                except Exception as error:
+                    result.put((({}, {}), str(error)))
+
+            def finish():
+                try:
+                    (live, outputs), error = result.get_nowait()
+                except Empty:
+                    dialog.after(100, finish)
+                    return
+                remember()
+                publishers.update(outputs)
+                known_targets = {value: key for key, value in existing.items()}
+                detected.update({known_targets.get(topic, topic): kind for topic, kind in live.items()
+                                 if topic not in (settings["topic"], settings["drive_topic"])})
+                render()
+                if table.exists(current):
+                    table.selection_set(current)
+                    select()
+                scan_button.configure(state="normal")
+                status.set(error or (f"Found {len(live)} active subscriptions." if live
+                                     else "No running node could be matched to the registered output."))
+
+            Thread(target=work, daemon=True).start()
+            dialog.after(100, finish)
+
+        def save_inputs():
+            remember()
+            chosen = {key: choices[widget.get()] for key, (widget, choices) in selectors.items()
+                      if choices[widget.get()]}
+            saved = {key: value for key, value in (("modes", chosen), ("topics", changes)) if value}
+            try:
+                module_inputs.selections(dict(settings, input_settings=saved), stock_id)
+                for source, topic in changes.items():
+                    if detected[source] and topic in publishers and "/" in detected[source] and publishers[topic] != detected[source]:
+                        raise ValueError(f"{topic} publishes {publishers[topic]}. {source} needs {detected[source]}.")
+                if self.editable:
+                    self.input_selection = saved
+                    self.input_modes = settings["input_modes"]
+                    self.scanned_inputs = detected
+                else:
+                    entry = dict(self.sources.get(name, {}))
+                    for key, value in (("input_settings", saved), ("input_modes", settings["input_modes"]),
+                                       ("scanned_inputs", detected)):
+                        if value:
+                            entry[key] = value
+                        else:
+                            entry.pop(key, None)
+                    sources = dict(self.sources, **{name: entry})
+                    module_control.save_module_sources(sources, expected=self.sources)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                messagebox.showerror("Module inputs", str(error), parent=dialog)
+                return
+            dialog.destroy()
+            if self.editable:
+                self.status.set("Save the module to apply these inputs.")
+            else:
+                self.refresh(name)
+                self.changed(schedule=False)
+                self.status.set("Module inputs saved.")
+
+        buttons = ttk.Frame(panel)
+        buttons.grid(row=row + 3, columnspan=3, sticky="ew")
+        ttk.Button(buttons, text="Add input…", command=add_topic).pack(side="left", padx=(0, 6))
+        scan_button = ttk.Button(buttons, text="Scan running module", command=scan)
+        scan_button.pack(side="left")
+        ttk.Button(buttons, text="Save", command=save_inputs).pack(side="right")
+        ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="right", padx=(0, 6))
+        table.bind("<<TreeviewSelect>>", select)
+        target.bind("<FocusOut>", lambda _event: remember())
+        render()
+        if table.get_children():
+            table.selection_set(table.get_children()[0])
+            select()
+        dialog.grab_set()
+        self.window.wait_window(dialog)
+        self.window.grab_set()
 
     def choose_workflow(self, title):
         dialog = tk.Toplevel(self.window)
@@ -299,6 +503,10 @@ class ModuleSettings:
             messagebox.showerror("Module Settings", str(error), parent=self.window)
             return
         values.update(revision=time.time_ns(), edited=True)
+        for field, value in (("input_settings", self.input_selection), ("input_modes", self.input_modes),
+                             ("scanned_inputs", self.scanned_inputs)):
+            if value:
+                values[field] = value
         if stock and stock.name != name:
             values["bundled_id"] = stock.name
         previous_settings = self.sources.get(previous, {})
@@ -335,6 +543,16 @@ class ModuleSettings:
         if stock:
             sources = self.sources.copy()
             sources.pop(self.selected, None)
+            modes = module_inputs.capabilities(stock.name, {})
+            topics = module_inputs.BUILTIN_TOPICS.get(stock.name, {})
+            saved = self.input_selection
+            inputs = {
+                "modes": {name: value for name, value in saved.get("modes", {}).items()
+                          if value in modes.get(name, {}).get("choices", {})},
+                "topics": {name: value for name, value in saved.get("topics", {}).items() if name in topics},
+            }
+            if any(inputs.values()):
+                sources[stock.name] = {"input_settings": inputs}
             rename = (self.selected, stock.name) if self.selected != stock.name else None
             if rename:
                 sources = self.moved_dependencies(sources, *rename)
@@ -493,6 +711,13 @@ class ModuleSettings:
                 fields["arguments"] = "--ros-args -p use_sim_time:=true"
         fields.update(binary=str(binary), setup=str(result["setup"]))
         fields[source_kind] = dict(result[source_kind], package_source=str(folder))
+        fields["scanned_inputs"], fields["input_modes"] = module_inputs.scan_inputs(folder)
+        if rebuild and not fields["input_modes"]:
+            fields["input_modes"] = existing.get("input_modes", {})
+        choices = dict(existing.get("input_settings", {}))
+        choices["modes"] = {key: value for key, value in choices.get("modes", {}).items()
+                            if value in fields["input_modes"].get(key, {}).get("choices", {})}
+        fields["input_settings"] = {key: value for key, value in choices.items() if value}
         if name is None:
             self.list.selection_clear(0, "end")
         self.fill(fields, name, editable=True)

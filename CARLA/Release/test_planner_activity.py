@@ -14,7 +14,8 @@ class PlannerActivityTests(unittest.TestCase):
     def test_discovers_input_from_new_drive_publisher_once_unambiguous(self):
         tracker = PlannerActivity(46)
         tracker.node = Mock()
-        controller = SimpleNamespace(drive_topic="/drive", arguments=("--ros-args", "-r", "/reference:=/old/path"))
+        controller = SimpleNamespace(drive_topic="/drive", input_topics=(),
+                                     arguments=("--ros-args", "-r", "/reference:=/old/path"))
         ackermann = "ackermann_msgs/msg/AckermannDriveStamped"
         previous = SimpleNamespace(endpoint_gid=b"previous", topic_type=ackermann,
                                    node_name="old", node_namespace="/")

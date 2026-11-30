@@ -8,10 +8,88 @@ import unittest
 from unittest import mock
 
 import module_control as mod
+import module_inputs
 import slam_settings
 
 
 class ModuleSwitchTests(unittest.TestCase):
+    def test_cone_source_switches_the_dependency_and_ros_parameter(self):
+        def planner(mode, topics=None):
+            entries, _, enabled = mod.module_plan(mod.definitions({
+                "planning_classical": {"input_settings": {"modes": {"input_source": mode}, "topics": topics or {}}},
+            }), {"planning_classical": True, "slam_cone_map": False, "zed_converter": False})
+            return next(module for module in entries if module.name == "planning_classical"), enabled
+
+        mapped, enabled = planner("map")
+        self.assertEqual(mapped.dependencies, ("slam_cone_map",))
+        self.assertFalse(enabled["planning_classical"])
+        perception, enabled = planner("perception", {"/perception_landmarks": "/test/landmarks"})
+        self.assertEqual(perception.dependencies, ())
+        self.assertTrue(enabled["planning_classical"])
+        self.assertIn('/perception_landmarks:=/test/landmarks', perception.command())
+        self.assertIn('input_source:="perception"', perception.command())
+        self.assertEqual(planner("auto")[0].dependencies, ())
+
+    def test_new_controller_keeps_independent_input_remaps_and_routes_selected_path(self):
+        entries = mod.definitions({
+            "team_controller": {"binary": "/tmp/team_controller", "label": "Team Controller",
+                                "group": "Control", "topic": "/team/status", "drive_topic": "/drive",
+                                "planner_input_topic": "/reference",
+                                "input_settings": {"topics": {"/reference": "/test/path", "/odom": "/test/odom"}}},
+        })
+        plan, _, _ = mod.module_plan(entries, {"team_controller": True}, automatic_planner=lambda _: "",
+                                     relay_controller=True)
+        controller = next(module for module in plan if module.name == "team_controller")
+        self.assertEqual(controller.planner_topic, "/test/path")
+        self.assertEqual(controller.command()[7], f"/reference:={mod.CONTROL_REFERENCE_TOPIC}")
+        self.assertIn("/odom:=/test/odom", controller.command())
+        self.assertNotIn("/reference:=/test/path", controller.command())
+
+    def test_discovery_reads_ros_inputs_and_modes_without_running_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory)
+            (package / "example.py").write_text("""
+from nav_msgs.msg import Odometry as Odom
+from asurt_msgs.msg import LandmarkArray
+raise RuntimeError("This source must never be executed")
+class Consumer:
+    def create(self):
+        self.declare_parameter('cone_topic', '/cones')
+        self.source = str(self.get_parameter('cone_source').value)
+        if self.source not in ('front', 'rear'):
+            raise ValueError('unsupported source')
+        self.create_subscription(LandmarkArray, self.get_parameter('cone_topic').value, self.cones, 10)
+        self.create_subscription(Odom, '/odom', self.odom, 10)
+""")
+            (package / "other.cpp").write_text("""
+// node->create_subscription<nav_msgs::msg::Path>("/comment", 10, cb);
+node->create_subscription<nav_msgs::msg::Path>("/tracking_path", 10, cb);
+""")
+            (package / "asurt-module.json").write_text(
+                '{"input_topics":{"/extra":"sensor_msgs/msg/Image"}}')
+            found, modes = module_inputs.scan_inputs(package)
+        self.assertEqual(found, {"/odom": "nav_msgs/msg/Odometry", "/cones": "asurt_msgs/msg/LandmarkArray",
+                                 "/tracking_path": "nav_msgs/msg/Path", "/extra": "sensor_msgs/msg/Image"})
+        self.assertEqual(modes["cone_source"]["choices"], {"front": "Front", "rear": "Rear"})
+
+    def test_switching_to_a_local_build_keeps_saved_input_settings(self):
+        settings = {"modes": {"input_source": "perception"}, "topics": {"/odom": "/test/odometry"}}
+        with tempfile.TemporaryDirectory() as directory, mock.patch.multiple(
+                mod, CONFIG=Path(directory), STATE_LOCK=Path(directory) / "lock",
+                SOURCES=Path(directory) / "module-sources.json"):
+            install = Path(directory) / "install"
+            binary = install / "asurt_classical_planning/lib/asurt_classical_planning/classical_planner_node"
+            binary.parent.mkdir(parents=True)
+            binary.touch(mode=0o755)
+            (install / "local_setup.bash").touch()
+            mod.save_module_sources({"planning_classical": {"input_settings": settings}})
+            mod.select_developer_build("planning_classical", install)
+            saved = mod.module_sources()["planning_classical"]
+            self.assertEqual(saved["input_settings"], settings)
+            entry = next(module for module in mod.definitions() if module.name == "planning_classical")
+            self.assertTrue(entry.local)
+            self.assertIn("/odom:=/test/odometry", entry.command())
+
     def test_bundled_alias_preserves_launcher_and_dependent_switch(self):
         entries = mod.definitions({"team_lidar": {"bundled_id": "velodyne", "edited": True,
                                                    "label": "Team LiDAR", "group": "Sensors",
@@ -296,8 +374,8 @@ class ModuleSwitchTests(unittest.TestCase):
                                                 "label": "MPC", "group": "Control",
                                                 "topic": "/mpc/predicted_path"}})
         local = next(module for module in entries if module.name == "local_mpc")
-        with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"],
-                              start_new_session=True) as process:
+        with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"],
+                              stdin=subprocess.PIPE, start_new_session=True) as process:
             try:
                 self.assertEqual(mod.node_pids(local, group=process.pid, supervisor=os.getpid()), [process.pid])
                 self.assertEqual(mod.node_pids(local, group=process.pid, supervisor=os.getppid()), [])

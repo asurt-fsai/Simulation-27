@@ -13,6 +13,8 @@ import signal
 import tempfile
 import time
 
+import module_inputs
+
 HERE = Path(__file__).resolve().parent
 ROOT = Path(os.environ.get("ASURT_ROOT", HERE.parent.parent))
 WORKSPACE = ROOT / "Simulation/Systems/Perception/Workspace/autonomy_integration"
@@ -53,6 +55,8 @@ class Module:
     planner_input_topic: str = ""
     planner_topic: str = ""
     controller_relay: bool = False
+    input_parameters: tuple = ()
+    input_topics: tuple = ()
 
     @property
     def stock_id(self):
@@ -67,9 +71,22 @@ class Module:
         return () if self.dependency == "-" else tuple(self.dependency.split(","))
 
     def command(self):
-        if not self.local:
-            return ["bash", str(self.script), *self.arguments]
         arguments = self.arguments
+        remaps = dict(self.input_topics)
+        environment = []
+        if self.script and self.stock_id in ("control_fs26_simple", "control_fs26_adaptive"):
+            for topic, variable in (("/path", "ASURT_FS26_PATH_INPUT"), ("/zed/zed_node/odom", "ASURT_FS26_ODOM_INPUT")):
+                if topic in remaps:
+                    environment.append(f"{variable}={remaps.pop(topic)}")
+        if remaps:
+            arguments = ("--ros-args", *(flag for source, target in remaps.items()
+                                         for flag in ("-r", f"{source}:={target}")), "--", *arguments)
+        if self.input_parameters:
+            arguments += ("--ros-args", *(flag for name, value in self.input_parameters
+                                          for flag in ("-p", f"{name}:={json.dumps(value)}")), "--")
+        prefix = ["env", *environment] if environment else []
+        if not self.local:
+            return [*prefix, "bash", str(self.script), *arguments]
         if self.controller_relay:
             arguments = ("--ros-args", "-r", f"{self.planner_input_topic}:={CONTROL_REFERENCE_TOPIC}",
                          "-r", f"{self.drive_topic or '/drive'}:={CONTROL_COMMAND_TOPIC}", "--", *arguments)
@@ -79,7 +96,7 @@ class Module:
             arguments = ("--ros-args", "-r", f"{self.planner_input_topic}:={self.planner_topic}", "--", *arguments)
         if not self.controller_relay and self.drive_topic and self.drive_topic != "/drive":
             arguments += ("--ros-args", "-r", f"{self.drive_topic}:=/drive")
-        return ["bash", str(HERE / "module-entry.sh"), self.setup, self.binary,
+        return [*prefix, "bash", str(HERE / "module-entry.sh"), self.setup, self.binary,
                 str(self.script or ""), *arguments]
 
 
@@ -204,16 +221,32 @@ def definitions(sources=None, *, validate=False):
         if not isinstance(arguments, list) or not all(isinstance(arg, str) for arg in arguments):
             raise ValueError("Module arguments must be a list of strings.")
         script = base.script if base and not standalone else None
+        parameters, inputs = module_inputs.selections(dict(settings, topic=topic, group=group, drive_topic=drive_topic),
+                                                     base.name if base else None)
         modules[name] = Module(name, binary, script, topic, ",".join(depends) or "-",
                                group, label, base.default_enabled if base else False,
                                setup, bool(override), tuple(arguments), settings.get("revision", 0),
                                bundled_id=base.name if base and name != base.name else "",
-                               drive_topic=drive_topic, planner_input_topic=planner_input)
+                               drive_topic=drive_topic, planner_input_topic=planner_input,
+                               input_parameters=tuple(sorted(parameters.items())), input_topics=tuple(sorted(inputs.items())))
         hidden.discard(name)
+    producers = {module.topic: module.name for module in modules.values() if module.topic}
     for name, module in modules.items():
-        mapped = tuple(aliases.get(dependency, dependency) for dependency in module.dependencies)
+        dependencies = list(module.dependencies)
+        input_topics = dict(module.input_topics)
+        mode = dict(module.input_parameters).get("input_source")
+        if module.script and module.stock_id in module_inputs.CONE_PLANNERS and mode:
+            baseline = shipped[module.stock_id].dependencies
+            dependencies = [dep for dep in dependencies if dep not in baseline]
+            required = {"map": "slam_cone_map", "perception": "zed_converter"}.get(mode)
+            if required and required not in dependencies:
+                dependencies.append(required)
+        remapped_producers = {producers[topic] for topic, target in input_topics.items()
+                              if topic in producers and topic != target}
+        mapped = tuple(aliases.get(dependency, dependency) for dependency in dependencies
+                       if aliases.get(dependency, dependency) not in remapped_producers)
         if mapped != module.dependencies:
-            modules[name] = replace(module, dependency=",".join(mapped))
+            modules[name] = replace(module, dependency=",".join(mapped) or "-")
     dependencies = [dependency for module in modules.values() if module.local
                     for dependency in module.dependencies]
     while dependencies:
@@ -374,12 +407,16 @@ def module_plan(entries=None, overrides=None, *, config=None, automatic_planner=
         planner_input = controller_input(driver)
     planner = ""
     candidates = {}
+    per_module_source = dict(driver.input_topics).get(planner_input, "") if planner_input else ""
     if planner_input:
         try:
             planner = autonomous_planner(config)
         except (OSError, ValueError):
             planner = ""
         candidates = autonomous_planners(include_explicit=bool(planner), entries=entries)
+        if per_module_source:
+            planner = per_module_source
+            candidates[planner] = planner
     waiting_for_planner = False
     if automatic_planner is not None:
         observed = automatic_planner(candidates if planner_input and not planner else ())
@@ -389,7 +426,9 @@ def module_plan(entries=None, overrides=None, *, config=None, automatic_planner=
     if planner_input:
         selected = planner if planner in candidates else ""
         entries = [replace(module, planner_input_topic=planner_input, planner_topic=selected,
-                           controller_relay=relay_controller)
+                           controller_relay=relay_controller,
+                           input_topics=tuple((source, target) for source, target in module.input_topics
+                                              if not relay_controller or source != planner_input))
                    if module.name == controller else module for module in entries]
     cone_map = ids.get("slam_cone_map")
     if fake:

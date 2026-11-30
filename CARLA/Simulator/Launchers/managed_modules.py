@@ -92,6 +92,7 @@ class PlannerActivity:
         rules = [rule for flag, rule in zip(arguments, arguments[1:]) if flag in ("-r", "--remap")]
         rules.extend(arg.removeprefix("--remap=") for arg in arguments if arg.startswith("--remap="))
         sources = {rule.partition(":=")[0] for rule in rules if rule.partition(":=")[2] == topic}
+        sources.update(source for source, target in module.input_topics if target == topic)
         if len(sources) > 1:
             return None
         native = next(iter(sources), topic)
