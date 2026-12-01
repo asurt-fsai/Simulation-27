@@ -4,10 +4,10 @@
   "frame": "local CARLA XY (+x forward, +y vehicle right)",
   "events": {
     "acceleration": {
-      "cone_count": 67,
+      "cone_count": 87,
       "color_counts": {
         "blue": 16,
-        "orange": 27,
+        "orange": 47,
         "orange_big": 8,
         "yellow": 16
       },

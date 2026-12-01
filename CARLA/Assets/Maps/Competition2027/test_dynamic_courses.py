@@ -16,18 +16,23 @@ import xml.etree.ElementTree as ET
 HERE = Path(__file__).resolve().parent
 # Simulation/CARLA/Maps may be a symlink to Assets/Maps; resolve by the
 # repository's canonical importer instead of guessing the number of parents.
-ROOT = next(p for p in (HERE, *HERE.parents)
-            if (p / "tools/Track Importer/import_cone_track.py").is_file())
+IMPORTER = next(p / location for p in (HERE, *HERE.parents)
+                for location in ("tools/Track Importer/import_cone_track.py",
+                                 "Tools/Track Importer/import_cone_track.py")
+                if (p / location).is_file())
+ROOT = IMPORTER.parents[2]
+PLANNERS = ROOT / "Simulation/Systems/PathPlanning/Modules"
+if not PLANNERS.is_dir():
+    PLANNERS = ROOT / "Modules/PathPlanning/Modules"
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(ROOT / "Simulation/Systems/PathPlanning/Modules/Classical/asurt_classical_planning"))
-sys.path.insert(0, str(ROOT / "Simulation/Systems/PathPlanning/Modules/Acceleration/asurt_acceleration_planning"))
-sys.path.insert(0, str(ROOT / "Simulation/Systems/PathPlanning/Modules/Skidpad/asurt_skidpad_planning"))
+sys.path.insert(0, str(PLANNERS / "Classical/asurt_classical_planning"))
+sys.path.insert(0, str(PLANNERS / "Acceleration/asurt_acceleration_planning"))
+sys.path.insert(0, str(PLANNERS / "Skidpad/asurt_skidpad_planning"))
 
 from generate_dynamic_courses import acceleration, skidpad
 from asurt_acceleration_planning.geometry import acceleration_path
 from asurt_skidpad_planning.geometry import skidpad_path
 
-IMPORTER = ROOT / "tools/Track Importer/import_cone_track.py"
 SPEC = importlib.util.spec_from_file_location("asurt_import_for_competition_tests", IMPORTER)
 importer = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = importer
@@ -41,11 +46,12 @@ class CourseTests(unittest.TestCase):
         self.assertEqual(measured["timed_distance_m"], 75.)
         self.assertGreaterEqual(measured["selected_driving_lane_width_m"], 3.)
         self.assertEqual(measured["finish_line_x_m"], 75.)
-        self.assertEqual(measured["stop_distance_after_finish_m"], 50.)
-        self.assertEqual(len(cones), 67)
+        self.assertEqual(measured["stop_distance_after_finish_m"], 100.)
+        self.assertEqual(measured["stop_lane_end_x_m"], 175.)
+        self.assertEqual(len(cones), 87)
         self.assertEqual(Counter(c["tag"] for c in cones),
                          Counter({"blue": 16, "yellow": 16,
-                                  "orange": 27, "orange_big": 8}))
+                                  "orange": 47, "orange_big": 8}))
         for tag, sign in (("blue", -1), ("yellow", 1)):
             stations = sorted(c["x"] for c in cones if c["tag"] == tag
                               and c["role"] == "timed_boundary")
@@ -59,12 +65,12 @@ class CourseTests(unittest.TestCase):
                           (74.25,-3.5),(74.25,3.5),(75.75,-3.5),(75.75,3.5)})
         self.assertEqual({c["x"] for c in cones if c["role"]=="entry_lane"},
                          {-5.,-2.5})
-        self.assertEqual(route[-1][1:], (120., 0.))
+        self.assertEqual(route[-1][1:], (170., 0.))
         self.assertEqual(layout["cone_handbook"]["entry_and_exit"], "orange (small)")
         self.assertEqual(layout["cone_handbook"]["2021_handbook_illustrated_stop_area_m"], 100.)
-        self.assertEqual(layout["cone_handbook"]["2027_rule_driverless_stop_limit_m"], 50.)
+        self.assertEqual(layout["cone_handbook"]["2027_rule_driverless_stop_limit_m"], 100.)
         barrier = sorted(c["y"] for c in cones if
-                         c["x"] == 125. and c["tag"]=="orange")
+                         c["x"] == 175. and c["tag"]=="orange")
         self.assertEqual(barrier, [-1.9, -1., 0., 1., 1.9])
         self.assertTrue(all(b-a <= 1.0 for a,b in zip(barrier,barrier[1:])))
 

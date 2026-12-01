@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic FSUK 2027 D4/D5 CARLA Cone Track Importer course fixtures.
 
-Sources: supplied Dynamic_Missions_Details.pdf (2027 FSUK, pp. 116-117, 119).
+Sources: IMechE 2027 FS-AI Rules D4/D5 and FS-AI Dynamic Events Setup and Cones Specification.
 Generated local Cartesian METRES: +x along the entry/driving direction;
 CARLA +y right. The importer's first blue/yellow pairs define car heading,
 so blue lies at negative y and yellow at positive y on entrance straights.
@@ -88,6 +88,9 @@ def save_path(path, points):
 def acceleration():
     """75m timed straight with 3.5m width (>=3), extra exit/staging lanes."""
     timed = 75.0
+    stop_limit = 100.0
+    end = timed + stop_limit
+    reference_stop = end - 5.0
     track_width = 3.5
     cone_y = track_width / 2 + GATE_CONE_OFFSET_M
     cones = []
@@ -98,30 +101,25 @@ def acceleration():
         add(cones, "blue", x, -cone_y, role=role)
         add(cones, "yellow", x, cone_y, role=role)
     add_orange_lane_pairs(cones, (-5.0, -2.5), cone_y, "entry_lane")
-    # Stopping lane ends at x=125, matching the 2027 D5 driverless maximum
-    # of 50m. The older 2021/22 FS-AI handbook Figure 1 depicts 100m;
-    # the discrepancy is documented in the layout metadata.
-    add_orange_lane_pairs(cones, tuple(range(80, 125, 5)),
+    # D5.3.6 gives the marked exit lane 100 m after the timed finish.
+    stopping_stations = range(80, int(end), 5)
+    add_orange_lane_pairs(cones, stopping_stations,
                           cone_y, "stopping_lane")
-    add_stop_barrier(cones, 125.0, cone_y)
+    add_stop_barrier(cones, end, cone_y)
     add_big_orange_line_pair(cones, 0, "start_timekeeping_before_after")
     add_big_orange_line_pair(cones, 75, "finish_timekeeping_before_after")
     path = [("staging" if i < 0 else "timed" if i <= timed else "stop_lane",
-             float(i), 0.0) for i in range(-5, 121)]
+             float(i), 0.0) for i in range(-5, int(reference_stop) + 1)]
     layout = {
-        "event": "acceleration", "rules": ["2027 FSUK D5.1.1", "D5.3.2", "D5.3.4"],
-        "source_pdf_pages": [4],
+        "event": "acceleration", "rules": ["2027 FS-AI D5.1.1", "D5.3.3", "D5.3.4", "D5.3.6"],
+        "source_pdf_pages": [37, 38],
         "cone_handbook": {
             "source": "FS-AI Dynamic Events Setup and Cones Specification, DE6.3.1 and Figure 1, pp.1,3",
             "entry_and_exit": "orange (small)",
             "before_and_after_timing": "orange_big",
             "2021_handbook_illustrated_stop_area_m": 100.0,
-            "2027_rule_driverless_stop_limit_m": 50.0,
-            "note": "The older handbook image shows a 100m stop area, while "
-                    "the supplied 2027 D5 driverless text requires the car "
-                    "to stop within 50m. This 2027 fixture ends the cone "
-                    "lane at x=125 and provides a stop barrier; do not "
-                    "confuse an illustration with a 2027 timing requirement.",
+            "2027_rule_driverless_stop_limit_m": stop_limit,
+            "note": "2027 FS-AI D5.3.6 requires a stop within the marked 100 m exit lane.",
         },
         "geometry": {
             "type": "straight", "start_line_x_m": 0.0, "finish_line_x_m": timed,
@@ -130,14 +128,14 @@ def acceleration():
             "boundary_cone_centre_separation_m": 2 * cone_y,
             "nominal_cone_spacing_m": 5.0,
             "stage_approach_m": 5.0,
-            "stop_lane_end_x_m": 125.0, "stop_distance_after_finish_m": 50.0,
-            "drive_centerline": {"from": [-5, 0], "to": [120, 0]},
-            "reference_stop_x_m": 120.0,
+            "stop_lane_end_x_m": end, "stop_distance_after_finish_m": stop_limit,
+            "drive_centerline": {"from": [-5, 0], "to": [reference_stop, 0]},
+            "reference_stop_x_m": reference_stop,
         },
         "staging": {
             "frontmost_vehicle_point_target_m": [-0.30, 0.0],
             "heading_degrees_importer_local": 0.0,
-            "note": "D5.3.2 uses the FOREMOST vehicle part, not base_link. "
+            "note": "D5.3.3 stages the foremost point of the vehicle. "
                     "Measure the actual FSAI bounding box and position its "
                     "nose at x=-0.30 before timing. The first ordered "
                     "blue/yellow gate now lies at x=0; the small orange "
@@ -149,8 +147,8 @@ def acceleration():
             "cone_offset_from_boundary_line_m": GATE_CONE_OFFSET_M,
             "entry_orange_stations_x_m": [-5.0, -2.5],
             "exit_lane_cone_spacing_m": 5.0,
-            "stop_area_orange_stations_x_m": list(range(80, 126, 5)),
-            "stop_barrier_small_orange": [[125, -1], [125, 0], [125, 1]],
+            "stop_area_orange_stations_x_m": [*stopping_stations, end],
+            "stop_barrier_small_orange": [[end, -1], [end, 0], [end, 1]],
             "big_orange_offset_along_track_m": BIG_ORANGE_GAP_BEFORE_AFTER_LINE_M,
             "orange_big_indicators": {
                 "start_line_before_after": [
@@ -406,8 +404,9 @@ def png_preview(destination, cones, path, layout):
     else:
         ax.axvline(0, linestyle="--", color="#d97706", label="Start x=0 m")
         ax.axvline(75, linestyle="--", color="#be123c", label="Finish x=75 m")
-        ax.axvspan(75, 125, facecolor="#d1fae5", alpha=.4,
-                   label="Driverless stopping lane (50 m)")
+        end = layout["geometry"]["stop_lane_end_x_m"]
+        ax.axvspan(75, end, facecolor="#d1fae5", alpha=.4,
+                   label="Driverless stopping lane (100 m)")
     for color, face in (("blue", "#2563eb"), ("yellow", "#eab308"),
                         ("orange", "#fb923c"), ("orange_big", "#ea580c")):
         selected = [c for c in cones if c["tag"] == color]

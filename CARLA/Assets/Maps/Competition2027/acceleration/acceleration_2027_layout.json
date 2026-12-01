@@ -1,20 +1,22 @@
 {
   "event": "acceleration",
   "rules": [
-    "2027 FSUK D5.1.1",
-    "D5.3.2",
-    "D5.3.4"
+    "2027 FS-AI D5.1.1",
+    "D5.3.3",
+    "D5.3.4",
+    "D5.3.6"
   ],
   "source_pdf_pages": [
-    4
+    37,
+    38
   ],
   "cone_handbook": {
     "source": "FS-AI Dynamic Events Setup and Cones Specification, DE6.3.1 and Figure 1, pp.1,3",
     "entry_and_exit": "orange (small)",
     "before_and_after_timing": "orange_big",
     "2021_handbook_illustrated_stop_area_m": 100.0,
-    "2027_rule_driverless_stop_limit_m": 50.0,
-    "note": "The older handbook image shows a 100m stop area, while the supplied 2027 D5 driverless text requires the car to stop within 50m. This 2027 fixture ends the cone lane at x=125 and provides a stop barrier; do not confuse an illustration with a 2027 timing requirement."
+    "2027_rule_driverless_stop_limit_m": 100.0,
+    "note": "2027 FS-AI D5.3.6 requires a stop within the marked 100 m exit lane."
   },
   "geometry": {
     "type": "straight",
@@ -26,19 +28,19 @@
     "boundary_cone_centre_separation_m": 3.8,
     "nominal_cone_spacing_m": 5.0,
     "stage_approach_m": 5.0,
-    "stop_lane_end_x_m": 125.0,
-    "stop_distance_after_finish_m": 50.0,
+    "stop_lane_end_x_m": 175.0,
+    "stop_distance_after_finish_m": 100.0,
     "drive_centerline": {
       "from": [
         -5,
         0
       ],
       "to": [
-        120,
+        170.0,
         0
       ]
     },
-    "reference_stop_x_m": 120.0
+    "reference_stop_x_m": 170.0
   },
   "staging": {
     "frontmost_vehicle_point_target_m": [
@@ -46,7 +48,7 @@
       0.0
     ],
     "heading_degrees_importer_local": 0.0,
-    "note": "D5.3.2 uses the FOREMOST vehicle part, not base_link. Measure the actual FSAI bounding box and position its nose at x=-0.30 before timing. The first ordered blue/yellow gate now lies at x=0; the small orange approach lane starts at x=-5."
+    "note": "D5.3.3 stages the foremost point of the vehicle. Measure the actual FSAI bounding box and position its nose at x=-0.30 before timing. The first ordered blue/yellow gate now lies at x=0; the small orange approach lane starts at x=-5."
   },
   "cone_assignment": "Simulation choice: blue left/y<0, yellow right/y>0 in CARLA local XY.",
   "selected_parameters_not_given_in_rules": {
@@ -67,19 +69,29 @@
       110,
       115,
       120,
-      125
+      125,
+      130,
+      135,
+      140,
+      145,
+      150,
+      155,
+      160,
+      165,
+      170,
+      175.0
     ],
     "stop_barrier_small_orange": [
       [
-        125,
+        175.0,
         -1
       ],
       [
-        125,
+        175.0,
         0
       ],
       [
-        125,
+        175.0,
         1
       ]
     ],

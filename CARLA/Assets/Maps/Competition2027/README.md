@@ -153,18 +153,17 @@ the intended loop path; the clearance regression tests verify this.
 
 ## D5 Acceleration
 
-Rule D5.1.1 (PDF page 4, rulebook page 119) specifies **75 m** from starting
+Rule D5.1.1 in the 2027 FS-AI rules specifies **75 m** from starting
 to finish line, **at least 3 m width**, and cones at **about 5 m** intervals.
 This test course has:
 
 - Timed straight X=0 to X=75, chosen lane width **3.5 m** (exceeds minimum).
 - Boundary stations every **5 m**, inclusive at X=0/5/…/75.
 - Small-orange approach lane pairs at X=-5,-2.5 and a stopping lane
-  X=80/85/…/125 with a terminal row spaced no more than 1 m apart.
-  The 2027 D5.3.4 driverless limit is to stop within 50 m after finish;
-  the older FS-AI handbook **Figure 1 illustrates a 100 m stop area**.
-  For this 2027 test fixture the terminal row remains at X=125.
-- **67 cones**: 16 blue, 16 yellow, **27 small orange**, and **8 big orange**.
+  X=80/85/…/175 with a terminal row spaced no more than 1 m apart.
+  D5.3.6 requires the driverless vehicle to stop inside the marked 100 m
+  exit lane and enter AS Finished. [2027 FS-AI rules](https://www.imeche.org/docs/default-source/1-oscar/formula-student/2027/rules/fs-ai-2027-rules.pdf)
+- **87 cones** include 16 blue, 16 yellow, **47 small orange**, and **8 big orange**.
   Four big-orange markers surround the X=0 start line at X=±0.75,
   Y=±3.5, and four surround the X=75 finish at X=74.25/75.75,
   Y=±3.5. The offsets are simulated; the **before/after placement and
@@ -177,14 +176,15 @@ previews and the importer's total and colour breakdown. Select the
 event preset again in an importer GUI that had loaded the old CSV before the
 orange markers were added.
 
-Per D5.3.2, the **foremost point** of the FSAI must be 0.30 m behind the
+Per D5.3.3, the **foremost point** of the FSAI must be 0.30 m behind the
 X=0 start line. The imported first blue/yellow gate is at X=0,
 while the entry lane begins with small orange at X=-5. Do not mistake
 its auto-placement pose for certified
 staging. Use the car preview, physical body footprint, and offset field.
-The marked 50 m stopping lane is an inferred testing layout: the rules
-mandate the distance and marked lane but do not specify exact cone coordinates.
-The reference path ends at X=120, before the terminal orange barrier at 125.
+The marked stopping lane uses simulated cone positions. The reference path
+ends at X=170 and the terminal orange barrier is at X=175.
+The undated cone-track ZIP contains the current layout. Dated ZIPs record
+earlier versions of the fixture.
 
 ## Rebuild and verify (offline)
 
