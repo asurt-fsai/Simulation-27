@@ -638,6 +638,8 @@ control:
   source: "ackermann_drive"
   # Brake when an accepted /drive command stops arriving. Zero disables the timeout.
   drive_command_timeout_s: 0.5
+  # Apply signed negative acceleration to the service brake and preserve steering.
+  signed_service_brake: true
   # Enable with an AI-side responder connected before bridge activation.
   vcu_handshake:
     enabled: false

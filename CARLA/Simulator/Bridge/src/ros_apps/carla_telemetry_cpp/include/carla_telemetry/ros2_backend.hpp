@@ -100,6 +100,7 @@ class CarlaROS2Backend {
   struct ControlModeConfig {
     std::string source = "existing_control_topic";
     double drive_command_timeout_s = 0.5;
+    bool signed_service_brake = true;
     PIDConfig steer_vel_pid;
     PIDConfig rpm_pid;
     AckermannControllerConfig ackermann_controller;
@@ -205,7 +206,7 @@ class CarlaROS2Backend {
 
   void publish_vehicle_state();
   void publish_autonomous_mode();
-  void publish_clock();
+  void publish_clock(uint64_t frame, double elapsed_seconds);
 
   // Merged feedback: takes ONE snapshot of the vehicle (one GetControl, one
   // GetTelemetryData, 4 GetWheelSteerAngle, cached physics + light) and
@@ -221,7 +222,7 @@ class CarlaROS2Backend {
                                  const std::string& child);
 
   // Control
-  void apply_vehicle_control();
+  void apply_vehicle_control(double control_period_s);
 
   // Lifecycle
   void shutdown();
@@ -453,6 +454,7 @@ class CarlaROS2Backend {
       autonomous_mode_pub_;
   rclcpp_lifecycle::LifecyclePublisher<rosgraph_msgs::msg::Clock>::SharedPtr
       clock_pub_;
+  std::optional<uint64_t> last_clock_frame_;
 
   // Per-camera publishers: {name: {rgb, info}}
   struct CameraPubs {

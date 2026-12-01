@@ -31,6 +31,19 @@ domain used by the player and RViz.
 
 ## Bridge and vehicle
 
+Start the simulator in competition mode for direct ROS topic testing.
+
+```bash
+ASURT_COMPETITION_RAW=1 ~/.local/share/asurt/current/bin/asurt start
+```
+
+Set the controller's planner input topic and select its planner explicitly, or
+use the module's own ROS remaps. This mode disables planner discovery, the
+compatibility relay and the bridge's synthetic `/drive` receipt timeout.
+The simulation ZED adapter requests 13.4 Hz at 960×540, matching the dimensions
+published by the 2026 HD1080 profile after downscaling. The VLP-32C continues at
+10 revolutions per second. Runtime load can reduce delivered rates.
+
 For a routed local controller, System Manager applies a direct ROS remap when
 the selected provider is a bundled map-frame planner. The controller publishes
 directly to `/drive`. Other planner providers retain the compatibility relay
@@ -67,6 +80,12 @@ The bridge applies full brake if an accepted `/drive` stream goes quiet for
 500 ms of wall time. A fresh valid command resumes drive when the vehicle is
 otherwise allowed to move. Set `control.drive_command_timeout_s` to configure
 the timeout. Zero disables it.
+
+In Ackermann mode a negative acceleration request applies the simulated service
+brake with steering still active. The bridge converts the requested deceleration
+using vehicle mass, wheel radii and configured brake torques. Actual deceleration
+depends on tire grip. Set `control.signed_service_brake` to `false` to use
+CARLA's native acceleration limit behavior for both signs.
 
 Set `control.vcu_handshake.enabled` to `true` for simulated VCU handshake tests.
 Connect the AI-side responder before activating the bridge. The bridge publishes

@@ -56,6 +56,10 @@ def copy_changed_files(reference, overlay, bridge_binary=None):
         if path.parts == builder.BRIDGE_CONFIG.parts and status in ("A", "M"):
             builder.copy(builder.REPOSITORY / path, overlay / builder.BRIDGE / "config" / path.name)
             continue
+        if path.as_posix() == ("CARLA/Modules/Perception/Workspace/autonomy_integration/"
+                               "run_camera.sh") and status in ("A", "M"):
+            builder.copy(builder.REPOSITORY / path, overlay / builder.PERCEPTION_WORKSPACE / path.name)
+            continue
         if (path.is_relative_to(bridge_source) and status in ("A", "M") and bridge_binary
                 and path.relative_to(bridge_source).parts[0] in ("CMakeLists.txt", "include", "src", "tests")):
             builder.copy(builder.REPOSITORY / path, overlay / builder.BRIDGE.joinpath(*path.parts[3:]))

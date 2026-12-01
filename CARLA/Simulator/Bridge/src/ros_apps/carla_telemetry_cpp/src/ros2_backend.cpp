@@ -1178,10 +1178,12 @@ void CarlaROS2Backend::publish_autonomous_mode() {
   autonomous_mode_pub_->publish(msg);
 }
 
-void CarlaROS2Backend::publish_clock() {
+void CarlaROS2Backend::publish_clock(uint64_t frame, double elapsed_seconds) {
+  if (last_clock_frame_ == frame) return;
   rosgraph_msgs::msg::Clock msg;
-  msg.clock = epoch_to_stamp(sim_now_epoch());
+  msg.clock = epoch_to_stamp(sensor_sim_to_epoch(elapsed_seconds));
   clock_pub_->publish(msg);
+  last_clock_frame_ = frame;
 }
 
 // Static TF
@@ -1569,7 +1571,7 @@ void CarlaROS2Backend::publish_vehicle_feedback() {
 
 // Vehicle Control
 
-void CarlaROS2Backend::apply_vehicle_control() {
+void CarlaROS2Backend::apply_vehicle_control(double control_period_s) {
   if (!vehicle_actor_) return;
   auto v = boost::dynamic_pointer_cast<carla::client::Vehicle>(vehicle_actor_);
   if (!v) return;
@@ -1621,6 +1623,45 @@ void CarlaROS2Backend::apply_vehicle_control() {
     if (control_mode_.max_velocity_ms > 0.0) {
       target_speed = std::clamp(target_speed, -control_mode_.max_velocity_ms,
                                 control_mode_.max_velocity_ms);
+    }
+    if (control_mode_.signed_service_brake && commands.ackermann.acceleration < 0.0f) {
+      // Native Ackermann integrates the pedal; a fresh brake demand can
+      // otherwise leave the previous throttle applied while it unwinds.
+      auto ctrl = v->GetControl();
+      const auto& vehicle_physics = physics(*v);
+      double full_brake_force = 0.0;
+      for (const auto& wheel : vehicle_physics.wheels) {
+        const double radius_m = wheel.radius > 0.0f ? wheel.radius / 100.0 : kFallbackWheelRadius;
+        full_brake_force += wheel.max_brake_torque / radius_m;
+      }
+      const double measured = measured_speed_ms_.load(std::memory_order_relaxed);
+      const bool braking = std::abs(target_speed) < 0.1 ||
+                           std::abs(measured) > std::abs(target_speed);
+      ctrl.throttle = 0.0f;
+      ctrl.brake = braking && full_brake_force > 0.0
+                       ? std::clamp(-commands.ackermann.acceleration * vehicle_physics.mass /
+                                        full_brake_force, 0.0, 1.0)
+                       : 0.0f;
+      const double max_steer = std::max(max_steer_deg_, 1.0) * M_PI / 180.0;
+      const double target_steer = std::clamp(-commands.ackermann.steering_angle /
+                                                max_steer, -1.0, 1.0);
+      const double steer_rate = std::abs(commands.ackermann.steering_angle_velocity);
+      if (steer_rate < 0.001) {
+        ctrl.steer = static_cast<float>(target_steer);
+      } else {
+        const double step = steer_rate * control_period_s / max_steer;
+        ctrl.steer += static_cast<float>(std::clamp(target_steer - ctrl.steer, -step, step));
+      }
+      ctrl.steering_mode = steering_mode_;
+      t_rpc = PerfMonitor::tick();
+      vehicle_client_->ApplyBatch(
+          {carla::rpc::Command::ApplyVehicleControl(v->GetId(), ctrl)}, false);
+      perf.record("rpc.ApplyServiceBrakeBatch", t_rpc);
+      last_steering_deg_ = -ctrl.steer * max_steer * 180.0 / M_PI;
+      set_light_bit(
+          *v, static_cast<uint32_t>(carla::rpc::VehicleLightState::LightState::Brake),
+          ctrl.brake > 0.0f);
+      return;
     }
 
     // CARLA's own Ackermann controller (Vehicle::ApplyAckermannControl) runs
@@ -1802,6 +1843,7 @@ void CarlaROS2Backend::activate_publishers() {
   if (vehicle_state_pub_) vehicle_state_pub_->on_activate();
   if (autonomous_mode_pub_) autonomous_mode_pub_->on_activate();
   if (clock_pub_) clock_pub_->on_activate();
+  last_clock_frame_.reset();
   if (vcu_handshake_timer_) {
     std::lock_guard<std::mutex> handshake_lock(vcu_handshake_mutex_);
     {

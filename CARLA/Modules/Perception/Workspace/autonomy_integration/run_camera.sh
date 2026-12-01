@@ -5,6 +5,9 @@ export PYTHONPATH="$PERCEPTION/Dependencies/onnxruntime${PYTHONPATH:+:$PYTHONPAT
 source "$(dirname -- "${BASH_SOURCE[0]}")/camera-inference-env.sh"
 
 detector_overrides=()
+if [[ ${ASURT_COMPETITION_RAW:-0} == 1 ]]; then
+    detector_overrides+=(-p sensor_rate_hz:=13.4 -p publish_rate_hz:=30.0 -p image_width:=960 -p image_height:=540)
+fi
 if [[ -n "${ASURT_VISION_BACKEND:-}" ]]; then
     detector_overrides+=(-p "vision_backend:=$ASURT_VISION_BACKEND")
 fi

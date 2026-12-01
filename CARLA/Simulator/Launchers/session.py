@@ -224,6 +224,8 @@ def configure_bridge(run_dir, host, port, blueprint, map_path, flat, *, pace_wor
     cfg = yaml.safe_load((BRIDGE / "config/carla_interface_config.yaml").read_text())
     cfg["carla"].update(host=host, port=port, timeout=30.0 if port == 2100 else 10.0,
                         open_manual_control=False, pace_world_to_wall_time=pace_world_to_wall_time)
+    if os.environ.get("ASURT_COMPETITION_RAW") == "1":
+        cfg["control"]["drive_command_timeout_s"] = 0.0
     cfg["world"]["town"] = map_path.rsplit("/", 1)[-1]
     if blueprint.has_attribute("generation"):
         cfg["vehicle"]["generation"] = str(blueprint.get_attribute("generation").as_int())
@@ -668,9 +670,11 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
                                 weather_error = str(exc)
                                 print(f"Road weather grip update failed: {exc}", flush=True)
                         try:
-                            latest_modules, _, updated = module_plan(automatic_planner=select_automatic_planner,
-                                                                      controller_input=controller_planner_input,
-                                                                      relay_controller=True)
+                            raw_topics = os.environ.get("ASURT_COMPETITION_RAW") == "1"
+                            latest_modules, _, updated = module_plan(
+                                automatic_planner=None if raw_topics else select_automatic_planner,
+                                controller_input=None if raw_topics else controller_planner_input,
+                                relay_controller=not raw_topics)
                             managed.reconfigure(latest_modules)
                             module_names = {module.name for module in latest_modules}
                             enabled = updated

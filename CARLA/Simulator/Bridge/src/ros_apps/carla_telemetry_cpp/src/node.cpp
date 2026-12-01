@@ -338,6 +338,7 @@ void CarlaTelemetryNode::setup_vehicle() {
       ctrl["hold_brake_at_standstill"].as<bool>(true);
   mode_cfg.standstill_speed_ms = ctrl["standstill_speed_ms"].as<double>(0.1);
   mode_cfg.drive_command_timeout_s = ctrl["drive_command_timeout_s"].as<double>(0.5);
+  mode_cfg.signed_service_brake = ctrl["signed_service_brake"].as<bool>(true);
   if (!std::isfinite(mode_cfg.drive_command_timeout_s) || mode_cfg.drive_command_timeout_s < 0.0) {
     throw std::invalid_argument("control.drive_command_timeout_s must be finite and nonnegative");
   }
@@ -1304,8 +1305,9 @@ void CarlaTelemetryNode::control_loop(double hz) {
       // only thing that advances the walker crowd — without it walkers freeze.
       if (walkers_) walkers_->navigation_tick();
       if (backend_) {
-        backend_->apply_vehicle_control();
-        backend_->publish_clock();
+        backend_->apply_vehicle_control(period);
+        const auto snapshot = vehicle_->world().GetSnapshot();
+        backend_->publish_clock(snapshot.GetFrame(), snapshot.GetTimestamp().elapsed_seconds);
       }
     } catch (const std::exception& e) {
       RCLCPP_WARN_THROTTLE(
