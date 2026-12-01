@@ -31,6 +31,11 @@ domain used by the player and RViz.
 
 ## Bridge and vehicle
 
+For a routed local controller, System Manager applies a direct ROS remap when
+the selected provider is a bundled map-frame planner. The controller publishes
+directly to `/drive`. Other planner providers retain the compatibility relay
+through `/asurt/control/reference_path`.
+
 | Topic | Publisher | Consumers or purpose |
 | --- | --- | --- |
 | `/clock` | CARLA telemetry bridge | Simulation time for ASURT modules, RViz and bag recording. ZED and Velodyne subscribe directly. |
@@ -40,7 +45,7 @@ domain used by the player and RViz.
 | `/drive` | One selected Control module, or the MCP reference driver in its own run | `ackermann_msgs/AckermannDriveStamped` consumed by the bridge in ROS driving mode. Speed is m/s and positive steering is left. |
 | `/sim/feedback/autonomous_mode` | Bridge | ROS/manual mode (`std_msgs/Bool`) required by every drive controller. |
 | `/sim/control/brake` | ROS operator or safety tools | `std_msgs/Bool` emergency brake consumed by the bridge. |
-| `/sim/control/steering_angle_deg`, `/sim/control/velocity_rpm` | Legacy ROS control clients | Bridge inputs when configured for legacy vehicle-interface control. |
+| `/sim/control/steering_angle_deg`, `/sim/control/velocity_rpm` | Legacy ROS control clients | Steering degrees and wheel-equivalent RPM targets in vehicle-interface mode. |
 | `/sim/control/drag_coefficient` | Runtime tuning tools | Bridge input for drag coefficient. |
 | `/sim/spawn_point`, `/sim/start`, `/sim/stop` | ROS operator tools | Bridge inputs for a spawn pose (`Pose2D`) and simulation start/stop (`Empty`). |
 | `/sim/feedback/gps`, `/sim/feedback/gps_vel`, `/sim/feedback/imu` | Bridge | GPS fix, GPS velocity and IMU measurements for telemetry and recording. |
@@ -57,6 +62,22 @@ The [bridge configuration](../../Simulator/Bridge/config/carla_interface_config.
 defines optional camera, LiDAR and feedback topics for sensor setups outside the
 default ASURT profiles. Service names, including `/sim/control/force_manual_control`,
 are listed separately there.
+
+The bridge applies full brake if an accepted `/drive` stream goes quiet for
+500 ms of wall time. A fresh valid command resumes drive when the vehicle is
+otherwise allowed to move. Set `control.drive_command_timeout_s` to configure
+the timeout. Zero disables it.
+
+Set `control.vcu_handshake.enabled` to `true` for simulated VCU handshake tests.
+Connect the AI-side responder before activating the bridge. The bridge publishes
+the current challenge as `std_msgs/Bool` on `/sim/vcu/handshake/challenge` every
+10 ms and alternates the bit after a matching echo on
+`/sim/vcu/handshake/response`. Each new bit has a 50 ms wall-clock reply window.
+The bridge publishes `waiting_for_ai`, `ready` or `ai_comms_lost` as a
+transient-local `std_msgs/String` on `/sim/vcu/handshake/state`. Drive commands
+require `ready`. The bridge applies full brake at the next control update
+on timeout. A communications fault stays latched until the bridge is reconfigured
+or restarted.
 
 ## Perception and SLAM
 

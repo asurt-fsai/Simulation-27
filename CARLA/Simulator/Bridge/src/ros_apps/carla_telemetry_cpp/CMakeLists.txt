@@ -211,4 +211,12 @@ install(TARGETS carla_telemetry_node dds_profiler_node
 
 install(DIRECTORY launch/
   DESTINATION share/${PROJECT_NAME}/launch)
+
+if(BUILD_TESTING)
+  enable_testing()
+  add_executable(test_vcu_handshake tests/test_vcu_handshake.cpp)
+  target_include_directories(test_vcu_handshake PRIVATE include)
+  add_test(NAME vcu_handshake COMMAND test_vcu_handshake)
+endif()
+
 ament_package()

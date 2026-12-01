@@ -153,7 +153,15 @@ After an update, the updater retains the active and previous installations and t
 A small stack update can pin the previous stack asset by release tag and supply a verified
 `stack_patch` archive. The installer applies it to a new stack before activating the version.
 
-Push to `testing` to publish a numbered `testing-N` prerelease from the current released CARLA and ROS binaries. The workflow packages launcher, tool, and editable asset changes, including Python changes to the driving window and the bundled ZED and Velodyne adapters. Changes that need rebuilt ROS binaries require a full stack build. The Testing and Release catalogs reference the same published Silverstone Split ZIP. Merging the source into `main` leaves production on the Release channel until a stable release is published.
+Push to `testing` to publish a numbered `testing-N` prerelease using the released
+CARLA and ROS binaries. The workflow packages launcher, tool, and editable asset
+changes, including Python changes to the driving window and sensor adapters.
+For a bridge-only C++ update, rebuild the telemetry node against the released
+CARLA client and package it with `build_channel_release.py --bridge-binary`.
+The installer verifies the replacement executable against the manifest.
+Other compiled ROS updates require a full stack build. The Testing and Release
+catalogs share the published Silverstone Split ZIP. Merging source into `main`
+leaves production on Release until a stable release is published.
 Use `--wsl-graphics` when assembling a release that includes the pinned Mesa Dozen WSL
 archive. Publish it alongside the manifest, or reference its existing production
 release tag in `wsl_graphics`.

@@ -9,8 +9,11 @@ import build_release
 
 
 class ChannelReleaseTests(unittest.TestCase):
-    def test_compiled_feedback_change_requires_the_rebuilt_bridge(self):
-        changes = f"M\0{build_release.BRIDGE_FEEDBACK.as_posix()}\0"
+    def test_compiled_changes_require_the_rebuilt_bridge(self):
+        package = build_release.BRIDGE_PACKAGE_SOURCE
+        source = package / "src/ros2_backend.cpp"
+        header = package / "include/carla_telemetry/vcu_handshake.hpp"
+        changes = f"M\0{source.as_posix()}\0A\0{header.as_posix()}\0"
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             executable = root / "new-bridge"
@@ -21,6 +24,9 @@ class ChannelReleaseTests(unittest.TestCase):
                 build_channel_release.copy_changed_files("previous-release", root / "patch", executable)
             self.assertEqual((root / "patch" / build_release.BRIDGE_EXECUTABLE).read_bytes(),
                              executable.read_bytes())
+            for path in (source, header):
+                installed = root / "patch" / build_release.BRIDGE.joinpath(*path.parts[3:])
+                self.assertEqual(installed.read_bytes(), (build_release.REPOSITORY / path).read_bytes())
 
     def test_cooked_runtime_pin_requires_same_shipping_executables(self):
         baseline = {"linux": {"file": "linux.tar.gz", "shipping_sha256": "linux"},

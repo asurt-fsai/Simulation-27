@@ -360,6 +360,36 @@ node->create_subscription<nav_msgs::msg::Path>("/tracking_path", 10, cb);
         controller = next(module for module in plan if module.name == "future_controller")
         self.assertEqual(controller.command()[7], "/future/reference:=/planning/classical/path")
 
+    def test_runtime_remaps_stock_map_planners_and_relays_other_providers(self):
+        sources = {
+            "team_controller": {"binary": "/tmp/team/controller", "label": "Team controller",
+                                "group": "Control", "topic": "", "drive_topic": "/team/drive",
+                                "planner_input_topic": "/team/reference"},
+        }
+        entries = mod.definitions(sources)
+
+        def plan(modules, topic):
+            with mock.patch.object(mod, "autonomous_planner", return_value=""):
+                result, _, _ = mod.module_plan(
+                    modules, {"team_controller": True}, automatic_planner=lambda _: topic,
+                    relay_controller=True)
+            return next(module for module in result if module.name == "team_controller")
+
+        for topic in ("/planning/classical/path", "/planning/acceleration/path",
+                      "/planning/skidpad/path"):
+            with self.subTest(topic=topic):
+                direct = plan(entries, topic)
+                self.assertFalse(direct.controller_relay)
+                self.assertIn(f"/team/reference:={topic}", direct.command())
+                self.assertIn("/team/drive:=/drive", direct.command())
+
+        relayed = plan(entries, "/planning/deep_learning/path")
+        self.assertTrue(relayed.controller_relay)
+        self.assertIn(f"/team/reference:={mod.CONTROL_REFERENCE_TOPIC}", relayed.command())
+
+        override = mod.definitions(sources | {"planning_classical": {"binary": "/tmp/team/planner"}})
+        self.assertTrue(plan(override, "/planning/classical/path").controller_relay)
+
     def test_noise_settings_persist_independently_and_reject_invalid_values(self):
         with tempfile.TemporaryDirectory() as directory, \
              mock.patch.dict("os.environ", {"XDG_CONFIG_HOME": directory}):

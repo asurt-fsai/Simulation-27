@@ -45,6 +45,7 @@ def copy_changed_files(reference, overlay, bridge_binary=None):
     changes = subprocess.check_output(
         ["git", "diff", "--no-renames", "--name-status", "-z", reference, "HEAD"],
         cwd=builder.REPOSITORY, text=True).split("\0")
+    bridge_source = PurePosixPath(builder.BRIDGE_PACKAGE_SOURCE.as_posix())
     for status, name in zip(changes[::2], changes[1::2]):
         path = PurePosixPath(name)
         if path.as_posix() == "CARLA/Modules/FS-System-26.md":
@@ -55,9 +56,9 @@ def copy_changed_files(reference, overlay, bridge_binary=None):
         if path.parts == builder.BRIDGE_CONFIG.parts and status in ("A", "M"):
             builder.copy(builder.REPOSITORY / path, overlay / builder.BRIDGE / "config" / path.name)
             continue
-        if path.parts == builder.BRIDGE_FEEDBACK.parts and status == "M" and bridge_binary:
+        if (path.is_relative_to(bridge_source) and status in ("A", "M") and bridge_binary
+                and path.relative_to(bridge_source).parts[0] in ("CMakeLists.txt", "include", "src", "tests")):
             builder.copy(builder.REPOSITORY / path, overlay / builder.BRIDGE.joinpath(*path.parts[3:]))
-            builder.copy(bridge_binary, overlay / builder.BRIDGE_EXECUTABLE)
             continue
         if path.parts[:2] == ("CARLA", "Modules") and (
                 (len(path.parts) > 5 and path.parts[3] == "Modules" and path.parts[4] == "LegacyFS26"
@@ -87,6 +88,8 @@ def copy_changed_files(reference, overlay, bridge_binary=None):
             builder.copy(builder.REPOSITORY / path, overlay.joinpath(*target))
             if path.parts[:3] == ("CARLA", "Tools", "MCP"):
                 builder.copy(builder.REPOSITORY / path, overlay.joinpath("libexec/asurt-mcp", *path.parts[3:]))
+    if bridge_binary:
+        builder.copy(bridge_binary, overlay / builder.BRIDGE_EXECUTABLE)
 
 
 def main():
@@ -99,7 +102,7 @@ def main():
     parser.add_argument("--asset-directory", type=Path,
                         help="Add verification for startup files from the verified base archives.")
     parser.add_argument("--bridge-binary", type=Path,
-                        help="Matching Ubuntu bridge rebuilt for steering feedback changes.")
+                        help="Matching Ubuntu bridge rebuilt from the current bridge sources.")
     parser.add_argument("--cooked-runtime-directory", type=Path,
                         help="Attach the pinned Windows and Ubuntu runtime archives to this channel release.")
     args = parser.parse_args()

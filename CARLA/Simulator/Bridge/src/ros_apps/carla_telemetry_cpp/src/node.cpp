@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <stdexcept>
 
 #include "carla_telemetry/perf_monitor.hpp"
 #include "carla_telemetry/sensors/sensor_clock.hpp"
@@ -301,7 +303,7 @@ void CarlaTelemetryNode::setup_vehicle() {
   backend_ = std::make_unique<CarlaROS2Backend>(
       this, topics, services, qos_cfg, ns, entity_cb_group_, physics_cb_group_);
   // backend_->set_vehicle(vehicle_.get());
-  backend_->set_vehicle_actor(vehicle_->actor());
+  backend_->set_vehicle_actor(vehicle_->actor(), vehicle_->client());
 
   auto ctrl = config_["control"];
   CarlaROS2Backend::ControlModeConfig mode_cfg;
@@ -335,9 +337,17 @@ void CarlaTelemetryNode::setup_vehicle() {
   mode_cfg.hold_brake_at_standstill =
       ctrl["hold_brake_at_standstill"].as<bool>(true);
   mode_cfg.standstill_speed_ms = ctrl["standstill_speed_ms"].as<double>(0.1);
+  mode_cfg.drive_command_timeout_s = ctrl["drive_command_timeout_s"].as<double>(0.5);
+  if (!std::isfinite(mode_cfg.drive_command_timeout_s) || mode_cfg.drive_command_timeout_s < 0.0) {
+    throw std::invalid_argument("control.drive_command_timeout_s must be finite and nonnegative");
+  }
 
   backend_->set_control_config(ctrl["max_rpm"].as<double>(150),
                                ctrl["max_steer_deg"].as<double>(70), mode_cfg);
+  if (auto vcu_handshake = ctrl["vcu_handshake"];
+      vcu_handshake && vcu_handshake["enabled"].as<bool>(false)) {
+    backend_->configure_vcu_handshake();
+  }
 
   // Which wheels the drivetrain turns — used when tire friction is changed at
   // runtime so the non-driven wheels keep their FWD/RWD emulation friction.

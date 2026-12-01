@@ -5,6 +5,7 @@
 #include <carla/client/ActorList.h>
 #include <carla/client/World.h>
 #include <carla/client/WorldSnapshot.h>
+#include <carla/rpc/Command.h>
 #include <carla/rpc/VehicleControl.h>
 #include <carla/rpc/VehicleLightState.h>
 
@@ -333,13 +334,13 @@ CarlaROS2Backend::CarlaROS2Backend(
           control_mode_ = original_control_mode_;
           // Reset all velocity commands and PID states on transition
           // to autonomous, so stale manual throttle cannot override brake
-          cmd_velocity_rpm_ = 0.0;
-          cmd_steering_deg_ = 0.0;
-          ack_speed_ = 0.0;
-          ack_steering_angle_ = 0.0;
-          ack_steering_angle_vel_ = 0.0;
-          ack_acceleration_ = 0.0;
-          ack_jerk_ = 0.0;
+          {
+            std::lock_guard<std::mutex> lock(drive_command_mutex_);
+            drive_commands_.velocity_rpm = 0.0;
+            drive_commands_.steering_deg = 0.0;
+            drive_commands_.ackermann = {};
+            drive_commands_.ackermann_received_at.reset();
+          }
           rpm_pid_ = PIDState{};
           steer_vel_pid_ = PIDState{};
           resp->message =
@@ -410,12 +411,11 @@ void CarlaROS2Backend::set_control_config(double max_rpm, double max_steer_deg,
   brake_sub_ = node_->create_subscription<std_msgs::msg::Bool>(
       topic(get_or(topics_cfg_, "control_brake", "control/brake")), qos_rel,
       [this](const std_msgs::msg::Bool::SharedPtr msg) {
-        cmd_brake_ = msg->data;
-        if (cmd_brake_) {
-          // Brake is highest priority — zero out all velocity commands
-          // so no stale throttle can override the brake
-          cmd_velocity_rpm_ = 0.0;
-          ack_speed_ = 0.0;
+        std::lock_guard<std::mutex> lock(drive_command_mutex_);
+        drive_commands_.brake = msg->data;
+        if (drive_commands_.brake) {
+          drive_commands_.velocity_rpm = 0.0;
+          drive_commands_.ackermann.speed = 0.0f;
         }
       },
       sub_opts);
@@ -428,11 +428,15 @@ void CarlaROS2Backend::set_control_config(double max_rpm, double max_steer_deg,
             qos_rel,
             [this](const ackermann_msgs::msg::AckermannDriveStamped::SharedPtr
                        msg) {
-              ack_speed_ = msg->drive.speed;
-              ack_steering_angle_ = msg->drive.steering_angle;
-              ack_steering_angle_vel_ = msg->drive.steering_angle_velocity;
-              ack_acceleration_ = msg->drive.acceleration;
-              ack_jerk_ = msg->drive.jerk;
+              const auto& drive = msg->drive;
+              if (!std::isfinite(drive.speed) || !std::isfinite(drive.steering_angle) ||
+                  !std::isfinite(drive.steering_angle_velocity) ||
+                  !std::isfinite(drive.acceleration) || !std::isfinite(drive.jerk)) return;
+              if (!vcu_allows_drive()) return;
+              std::lock_guard<std::mutex> lock(drive_command_mutex_);
+              if (drive_commands_.brake) return;
+              drive_commands_.ackermann = drive;
+              drive_commands_.ackermann_received_at = std::chrono::steady_clock::now();
             },
             sub_opts);
   } else {
@@ -441,7 +445,9 @@ void CarlaROS2Backend::set_control_config(double max_rpm, double max_steer_deg,
                      "control/velocity_rpm")),
         qos_rel,
         [this](const std_msgs::msg::Float32::SharedPtr msg) {
-          cmd_velocity_rpm_ = msg->data;
+          if (!vcu_allows_drive()) return;
+          std::lock_guard<std::mutex> lock(drive_command_mutex_);
+          if (!drive_commands_.brake) drive_commands_.velocity_rpm = msg->data;
         },
         sub_opts);
     steer_sub_ = node_->create_subscription<std_msgs::msg::Float32>(
@@ -449,10 +455,73 @@ void CarlaROS2Backend::set_control_config(double max_rpm, double max_steer_deg,
                      "control/steering_angle_deg")),
         qos_rel,
         [this](const std_msgs::msg::Float32::SharedPtr msg) {
-          cmd_steering_deg_ = msg->data;
+          if (!vcu_allows_drive()) return;
+          std::lock_guard<std::mutex> lock(drive_command_mutex_);
+          drive_commands_.steering_deg = msg->data;
         },
         sub_opts);
   }
+}
+
+void CarlaROS2Backend::configure_vcu_handshake() {
+  const auto qos = rclcpp::QoS(1).reliable();
+  vcu_handshake_challenge_ = node_->create_publisher<std_msgs::msg::Bool>(
+      topic(get_or(topics_cfg_, "vcu_handshake_challenge", "vcu/handshake/challenge")), qos);
+  vcu_handshake_status_ = node_->create_publisher<std_msgs::msg::String>(
+      topic(get_or(topics_cfg_, "vcu_handshake_state", "vcu/handshake/state")),
+      rclcpp::QoS(1).reliable().transient_local());
+  rclcpp::SubscriptionOptions options;
+  options.callback_group = cb_group_;
+  vcu_handshake_reply_ = node_->create_subscription<std_msgs::msg::Bool>(
+      topic(get_or(topics_cfg_, "vcu_handshake_reply", "vcu/handshake/response")), qos,
+      [this](const std_msgs::msg::Bool& message) {
+        std::lock_guard<std::mutex> lock(vcu_handshake_mutex_);
+        if (vcu_handshake_active_) {
+          vcu_handshake_.reply(message.data, VcuHandshake::Clock::now());
+        }
+      },
+      options);
+  vcu_handshake_timer_ = node_->create_wall_timer(
+      VcuHandshake::kCycle, [this]() { update_vcu_handshake(); }, cb_group_);
+  vcu_handshake_timer_->cancel();
+}
+
+bool CarlaROS2Backend::vcu_allows_drive() {
+  if (!vcu_handshake_status_) return true;
+  std::lock_guard<std::mutex> lock(vcu_handshake_mutex_);
+  return vcu_handshake_active_ &&
+         vcu_handshake_.state(VcuHandshake::Clock::now()) == VcuHandshake::State::Ready;
+}
+
+void CarlaROS2Backend::update_vcu_handshake() {
+  std::lock_guard<std::mutex> lock(vcu_handshake_mutex_);
+  if (!vcu_handshake_active_) return;
+  const auto now = VcuHandshake::Clock::now();
+  if (auto bit = vcu_handshake_.challenge(now)) {
+    std_msgs::msg::Bool message;
+    message.data = *bit;
+    vcu_handshake_challenge_->publish(message);
+  }
+  const auto state = vcu_handshake_.state(now);
+  if (state == last_vcu_handshake_status_) return;
+  std_msgs::msg::String message;
+  switch (state) {
+    case VcuHandshake::State::Waiting: message.data = "waiting_for_ai"; break;
+    case VcuHandshake::State::Ready: message.data = "ready"; break;
+    case VcuHandshake::State::CommsLost: message.data = "ai_comms_lost"; break;
+  }
+  vcu_handshake_status_->publish(message);
+  last_vcu_handshake_status_ = state;
+}
+
+void CarlaROS2Backend::deactivate_vcu_handshake() {
+  if (!vcu_handshake_timer_) return;
+  std::lock_guard<std::mutex> lock(vcu_handshake_mutex_);
+  if (!vcu_handshake_active_) return;
+  vcu_handshake_active_ = false;
+  vcu_handshake_timer_->cancel();
+  vcu_handshake_challenge_->on_deactivate();
+  vcu_handshake_status_->on_deactivate();
 }
 
 // Camera / LiDAR registration
@@ -1105,7 +1174,7 @@ void CarlaROS2Backend::publish_autonomous_mode() {
   std_msgs::msg::Bool msg;
   // Autonomous while no manual override; false once the user presses 'b'
   // in the GUI to force manual control.
-  msg.data = !manual_control_override_;
+  msg.data = !manual_control_override_ && vcu_allows_drive();
   autonomous_mode_pub_->publish(msg);
 }
 
@@ -1493,7 +1562,7 @@ void CarlaROS2Backend::publish_vehicle_feedback() {
   // Autonomous-mode flag
   {
     std_msgs::msg::Bool m;
-    m.data = !manual_control_override_;
+    m.data = !manual_control_override_ && vcu_allows_drive();
     autonomous_mode_pub_->publish(m);
   }
 }
@@ -1505,15 +1574,23 @@ void CarlaROS2Backend::apply_vehicle_control() {
   auto v = boost::dynamic_pointer_cast<carla::client::Vehicle>(vehicle_actor_);
   if (!v) return;
 
-  // In manual control mode, let manual_control.py handle everything
-  // It will completely ignore autonomous commands AND the ROS brake topic.
-  if (manual_control_override_) return;
+  const bool vcu_brake = !vcu_allows_drive();
+  // A VCU brake takes priority while the optional monitor owns the simulation.
+  if (manual_control_override_ && !vcu_brake) return;
 
+  DriveCommands commands;
+  {
+    std::lock_guard<std::mutex> lock(drive_command_mutex_);
+    commands = drive_commands_;
+  }
   double t_rpc;
 
-  // In autonomous mode, if brake is active, ALWAYS apply it.
-  // Brake is the highest-priority command for autonomous mode.
-  if (cmd_brake_) {
+  const auto timeout = std::chrono::duration<double>(control_mode_.drive_command_timeout_s);
+  const bool command_timed_out =
+      control_mode_.source == "ackermann_drive" && timeout.count() > 0.0 &&
+      commands.ackermann_received_at &&
+      std::chrono::steady_clock::now() - *commands.ackermann_received_at >= timeout;
+  if (commands.brake || vcu_brake || command_timed_out) {
     t_rpc = PerfMonitor::tick();
     carla::rpc::VehicleControl ctrl = v->GetControl();
     perf.record("rpc.GetControl", t_rpc);
@@ -1522,8 +1599,12 @@ void CarlaROS2Backend::apply_vehicle_control() {
     ctrl.reverse = false;
     ctrl.steering_mode = steering_mode_;  // GetControl doesn't round-trip it
     t_rpc = PerfMonitor::tick();
-    v->ApplyControl(ctrl);
-    perf.record("rpc.ApplyControl", t_rpc);
+    // ApplyControl skips a cached identical raw command even after an
+    // Ackermann command took over. The batch sends the brake to the server
+    // without that cache and without requesting another world tick.
+    vehicle_client_->ApplyBatch(
+        {carla::rpc::Command::ApplyVehicleControl(v->GetId(), ctrl)}, false);
+    perf.record("rpc.ApplyBrakeBatch", t_rpc);
     last_steering_deg_ = 0.0;
     // Ensure PID integral doesn't wind up while braking
     rpm_pid_.integral = 0.0;
@@ -1535,10 +1616,8 @@ void CarlaROS2Backend::apply_vehicle_control() {
     return;
   }
 
-  // Note: cmd_brake_ case is handled above (early return with brake applied).
-  // If we reach here, brake is NOT active.
   if (control_mode_.source == "ackermann_drive") {
-    double target_speed = ack_speed_;
+    double target_speed = commands.ackermann.speed;
     if (control_mode_.max_velocity_ms > 0.0) {
       target_speed = std::clamp(target_speed, -control_mode_.max_velocity_ms,
                                 control_mode_.max_velocity_ms);
@@ -1554,23 +1633,23 @@ void CarlaROS2Backend::apply_vehicle_control() {
     // its server-side Ackermann controller maps target steer to
     // VehicleControl.Steer with no sign flip. So the command must be negated
     // here - same convention as the vehicle_interface branch below, which
-    // already does -cmd_steering_deg_ / max_steer_deg_. CARLA's own
+    // already negates the requested steering angle. CARLA's own
     // AckermannControlSubscriber passing steering_angle through unchanged is
     // not a counter-example: it feeds a CARLA-frame DDS message, not a
     // REP-103 one.
     carla::rpc::VehicleAckermannControl ack_ctrl;
-    ack_ctrl.steer = static_cast<float>(-ack_steering_angle_);
-    ack_ctrl.steer_speed = static_cast<float>(ack_steering_angle_vel_);
+    ack_ctrl.steer = -commands.ackermann.steering_angle;
+    ack_ctrl.steer_speed = commands.ackermann.steering_angle_velocity;
     ack_ctrl.speed = static_cast<float>(target_speed);
-    ack_ctrl.acceleration = static_cast<float>(ack_acceleration_);
-    ack_ctrl.jerk = static_cast<float>(ack_jerk_);
+    ack_ctrl.acceleration = commands.ackermann.acceleration;
+    ack_ctrl.jerk = commands.ackermann.jerk;
     ack_ctrl.steering_mode = static_cast<uint8_t>(steering_mode_);
 
     t_rpc = PerfMonitor::tick();
     v->ApplyAckermannControl(ack_ctrl);
     perf.record("rpc.ApplyAckermannControl", t_rpc);
 
-    last_steering_deg_ = ack_steering_angle_ * 180.0 / M_PI;
+    last_steering_deg_ = commands.ackermann.steering_angle * 180.0 / M_PI;
 
     // CARLA computes throttle/brake internally and never exposes them back
     // while the ackermann controller is active (see publish_vehicle_feedback
@@ -1607,7 +1686,7 @@ void CarlaROS2Backend::apply_vehicle_control() {
 
     double measured_rpm = (forward_speed / (2.0 * M_PI * wheel_radius)) * 60.0;
 
-    double target_velocity_rpm = cmd_velocity_rpm_;
+    double target_velocity_rpm = commands.velocity_rpm;
     if (control_mode_.max_velocity_ms > 0.0) {
       double max_rpm_cap =
           (control_mode_.max_velocity_ms / (2.0 * M_PI * wheel_radius)) * 60.0;
@@ -1653,13 +1732,16 @@ void CarlaROS2Backend::apply_vehicle_control() {
       }
     }
     ctrl.steer = static_cast<float>(std::clamp(
-        -cmd_steering_deg_ / std::max(max_steer_deg_, 1.0), -1.0, 1.0));
+        -commands.steering_deg / std::max(max_steer_deg_, 1.0), -1.0, 1.0));
   }
   ctrl.steering_mode = steering_mode_;  // GetControl doesn't round-trip it
   t_rpc = PerfMonitor::tick();
-  v->ApplyControl(ctrl);
-  perf.record("rpc.ApplyControl", t_rpc);
-  last_steering_deg_ = cmd_steering_deg_;
+  // Keep raw control on the same path as emergency braking so a cached
+  // throttle command cannot block the first new command after release.
+  vehicle_client_->ApplyBatch(
+      {carla::rpc::Command::ApplyVehicleControl(v->GetId(), ctrl)}, false);
+  perf.record("rpc.ApplyRawControlBatch", t_rpc);
+  last_steering_deg_ = commands.steering_deg;
   // Brake light from cache — only round-trips when the bit actually changes.
   set_light_bit(
       *v,
@@ -1685,6 +1767,7 @@ void CarlaROS2Backend::carla_rpy_to_ros_quaternion(double r, double p, double y,
 }
 
 void CarlaROS2Backend::shutdown() {
+  deactivate_vcu_handshake();
   // The trigger is a world actor: releasing the client-side pointer leaves it
   // in the map. Node::shutdown calls this while the ego is still alive, so the
   // overlap it ends here restores friction on a live vehicle.
@@ -1719,6 +1802,21 @@ void CarlaROS2Backend::activate_publishers() {
   if (vehicle_state_pub_) vehicle_state_pub_->on_activate();
   if (autonomous_mode_pub_) autonomous_mode_pub_->on_activate();
   if (clock_pub_) clock_pub_->on_activate();
+  if (vcu_handshake_timer_) {
+    std::lock_guard<std::mutex> handshake_lock(vcu_handshake_mutex_);
+    {
+      std::lock_guard<std::mutex> drive_lock(drive_command_mutex_);
+      const bool brake = drive_commands_.brake;
+      drive_commands_ = {};
+      drive_commands_.brake = brake;
+    }
+    vcu_handshake_.restart_cycle();
+    last_vcu_handshake_status_.reset();
+    vcu_handshake_challenge_->on_activate();
+    vcu_handshake_status_->on_activate();
+    vcu_handshake_active_ = true;
+    vcu_handshake_timer_->reset();
+  }
   for (auto& [name, pubs] : camera_pubs_) {
     if (pubs.rgb) pubs.rgb->on_activate();
     if (pubs.info) pubs.info->on_activate();
@@ -1729,6 +1827,7 @@ void CarlaROS2Backend::activate_publishers() {
 }
 
 void CarlaROS2Backend::deactivate_publishers() {
+  deactivate_vcu_handshake();
   if (gps_pub_) gps_pub_->on_deactivate();
   if (gps_vel_pub_) gps_vel_pub_->on_deactivate();
   if (battery_pub_) battery_pub_->on_deactivate();

@@ -636,6 +636,11 @@ ground_truth_boxes:
 control:
   # Control source mode: "vehicle_interface" or "ackermann_drive"
   source: "ackermann_drive"
+  # Brake when an accepted /drive command stops arriving. Zero disables the timeout.
+  drive_command_timeout_s: 0.5
+  # Enable with an AI-side responder connected before bridge activation.
+  vcu_handshake:
+    enabled: false
   ackermann_controller:
     speed_kp: 0.25
     speed_ki: 0.0

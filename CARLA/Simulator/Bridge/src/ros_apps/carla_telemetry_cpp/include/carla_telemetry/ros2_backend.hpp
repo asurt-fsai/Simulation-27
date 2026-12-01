@@ -7,9 +7,11 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_lifecycle/lifecycle_node.hpp>
 #include <string>
@@ -17,6 +19,7 @@
 #include <vector>
 
 #include "carla_telemetry/types.hpp"
+#include "carla_telemetry/vcu_handshake.hpp"
 
 // ROS 2 message types
 #include <carla/client/Actor.h>
@@ -49,6 +52,10 @@
 #include <std_srvs/srv/set_bool.hpp>
 #include <std_srvs/srv/trigger.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
+
+namespace carla::client {
+class Client;
+}
 
 namespace carla_telemetry {
 
@@ -92,6 +99,7 @@ class CarlaROS2Backend {
 
   struct ControlModeConfig {
     std::string source = "existing_control_topic";
+    double drive_command_timeout_s = 0.5;
     PIDConfig steer_vel_pid;
     PIDConfig rpm_pid;
     AckermannControllerConfig ackermann_controller;
@@ -116,7 +124,9 @@ class CarlaROS2Backend {
 
   void set_battery_controller(CarlaBattery* battery) { battery_ = battery; }
   void set_vehicle(CarlaVehicle* vehicle) { vehicle_ = vehicle; }
-  void set_vehicle_actor(carla::SharedPtr<carla::client::Actor> actor) {
+  void set_vehicle_actor(carla::SharedPtr<carla::client::Actor> actor,
+                         carla::client::Client& client) {
+    vehicle_client_ = &client;
     vehicle_actor_ = actor;
     if (vehicle_actor_) {
       auto v =
@@ -139,6 +149,7 @@ class CarlaROS2Backend {
   }
   void set_control_config(double max_rpm, double max_steer_deg,
                           const ControlModeConfig& mode_cfg);
+  void configure_vcu_handshake();
 
   // Set which wheels the drivetrain turns ("AWD"/"FWD"/"RWD"), mirroring
   // vehicle.drive_mode. set_tire_friction() reads it only to warn that a
@@ -229,6 +240,7 @@ class CarlaROS2Backend {
 
   // Vehicle state
   CarlaVehicle* vehicle_ = nullptr;
+  carla::client::Client* vehicle_client_ = nullptr;
   carla::SharedPtr<carla::client::Actor> vehicle_actor_;
   CarlaBattery* battery_ = nullptr;
   double max_rpm_ = 150.0;
@@ -273,18 +285,33 @@ class CarlaROS2Backend {
   PIDState rpm_pid_;
 
   // Commanded state
-  double cmd_velocity_rpm_ = 0.0;
-  double cmd_steering_deg_ = 0.0;
-  bool cmd_brake_ = false;
+  struct DriveCommands {
+    ackermann_msgs::msg::AckermannDrive ackermann;
+    std::optional<std::chrono::steady_clock::time_point> ackermann_received_at;
+    double velocity_rpm = 0.0;
+    double steering_deg = 0.0;
+    bool brake = false;
+  };
+  std::mutex drive_command_mutex_;
+  DriveCommands drive_commands_;
 
   // Ackermann commanded state — forwarded as-is to CARLA's native
   // Vehicle::ApplyAckermannControl, which runs the speed/acceleration PID
   // loops server-side (see control.ackermann_controller in yaml).
-  double ack_speed_ = 0.0;
-  double ack_steering_angle_ = 0.0;
-  double ack_steering_angle_vel_ = 0.0;
-  double ack_acceleration_ = 0.0;
-  double ack_jerk_ = 0.0;
+  std::mutex vcu_handshake_mutex_;
+  VcuHandshake vcu_handshake_;
+  bool vcu_handshake_active_ = false;
+  rclcpp::TimerBase::SharedPtr vcu_handshake_timer_;
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr vcu_handshake_reply_;
+  rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::Bool>::SharedPtr
+      vcu_handshake_challenge_;
+  rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::String>::SharedPtr
+      vcu_handshake_status_;
+  std::optional<VcuHandshake::State> last_vcu_handshake_status_;
+
+  bool vcu_allows_drive();
+  void update_vcu_handshake();
+  void deactivate_vcu_handshake();
 
   double last_steering_deg_ = 0.0;
   bool sim_running_ = true;
