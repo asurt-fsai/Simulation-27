@@ -1,0 +1,68 @@
+name: Send Discord PR Alert
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  pr_notify:
+    name: Send PR Alert to Discord
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send PR Alert to Discord
+        env:
+          PR_WEBHOOK: ${{ secrets.WEBHOOK_SIMULATION_REQUEST }}
+          MASTER_WEBHOOK: ${{ secrets.WEBHOOK_URL }}
+          PR_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_AUTHOR: ${{ github.actor }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+          BASE_BRANCH: ${{ github.base_ref }}
+          REPO_NAME: ${{ github.repository }}
+        run: |
+          if [ -z "$PR_WEBHOOK" ]; then
+            echo "Error: Secret WEBHOOK_SIMULATION_REQUEST is missing."
+            exit 1
+          fi
+
+          TARGET_LOWER="${BASE_BRANCH,,}"
+          EMBED_COLOR="41371"
+          IS_INTEGRATION=false
+
+          case "$TARGET_LOWER" in
+            "staging"|"main")
+              EMBED_COLOR="16750848"
+              IS_INTEGRATION=true
+              ;;
+          esac
+
+          DESC=$(printf '**Action:** %s\n**Author:** @%s\n**Merge:** `%s` → `%s`' \
+            "$PR_ACTION" "$PR_AUTHOR" "$HEAD_BRANCH" "$BASE_BRANCH")
+
+          PAYLOAD=$(jq -n \
+            --arg title "PR #${PR_NUMBER}: ${PR_TITLE}" \
+            --arg url "$PR_URL" \
+            --arg desc "$DESC" \
+            --arg footer "$REPO_NAME" \
+            --argjson color "$EMBED_COLOR" \
+            '{
+              embeds: [{
+                title: $title,
+                url: $url,
+                description: $desc,
+                color: $color,
+                footer: { text: $footer }
+              }]
+            }')
+
+          curl -f -s -S -H "Content-Type: application/json" -d "$PAYLOAD" "$PR_WEBHOOK"
+
+          if [ "$IS_INTEGRATION" = true ] && [ -n "$MASTER_WEBHOOK" ]; then
+            curl -f -s -S -H "Content-Type: application/json" -d "$PAYLOAD" "$MASTER_WEBHOOK"
+          fi
