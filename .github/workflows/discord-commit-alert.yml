@@ -24,14 +24,3 @@ jobs:
           show-commit-branch: true
           show-commit-author: true
           show-commit-link: true
-
-      - name: Send Alert to Master CI Channel
-        uses: tristanbudd/discord-commit-github-action@master
-        with:
-          webhook-url: ${{ secrets.WEBHOOK_URL }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          show-commit-message: true
-          show-changed-files: true
-          show-commit-branch: true
-          show-commit-author: true
-          show-commit-link: true
