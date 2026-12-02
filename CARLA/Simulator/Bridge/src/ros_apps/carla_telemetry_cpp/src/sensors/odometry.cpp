@@ -52,41 +52,31 @@ CarlaOdometry::CarlaOdometry(const std::string& frame_id,
       rng_(std::random_device{}()) {}
 
 OdometryState CarlaOdometry::get_state(
-    carla::SharedPtr<carla::client::Actor> vehicle, CarlaGPS* gps) {
-  auto transform = vehicle->GetTransform();
-  auto velocity = vehicle->GetVelocity();
-  auto ang_vel_raw = vehicle->GetAngularVelocity();
+    const carla::client::ActorSnapshot& vehicle,
+    const std::optional<GnssPosition>& gnss) {
+  const auto& transform = vehicle.transform;
+  const auto& velocity = vehicle.velocity;
+  const auto& ang_vel_raw = vehicle.angular_velocity;
 
-  double pos_x = 0.0;
-  double pos_y = 0.0;
-  double pos_z = 0.0;
+  // GNSS is already in ENU. CARLA position needs the south-to-north Y flip.
+  const auto& loc = transform.location;
+  auto [pos_x, pos_y, pos_z] = gnss ? gnss->enu
+      : std::array<double, 3>{loc.x, -loc.y, loc.z};
 
-  bool has_gnss = false;
-  if (mode_ == "gnss" && gps) {
-    // Read the ENU offset (metres from the user's global origin) directly from
-    // the GPS sensor cache — no lat/lon → UTM round-trip needed.
-    // gnss_use_noise_ selects whether to use the noisy (realistic) or GT
-    // (debug) signal.
-    double east = 0.0, north = 0.0, up = 0.0;
-    if (gps->get_latest_enu(east, north, up, gnss_use_noise_)) {
-      // ENU: East → ROS X, North → ROS Y, Up → ROS Z
-      // This matches the ROS ENU convention directly; no axis flip required.
-      pos_x = east;
-      pos_y = north;
-      pos_z = up;
-      has_gnss = true;
-    }
-  }
-
-  if (!has_gnss) {
-    // Position (CARLA→ROS)
-    // CARLA uses Unreal Engine's Left-Handed system: X=East, Y=South, Z=Up
-    // ROS usually requires a Right-Handed system like FLU or ENU.
-    // We flip Y (right→left) to make X=East, Y=North, Z=Up (ENU alignment)
-    auto& loc = transform.location;
-    pos_x = static_cast<double>(loc.x);
-    pos_y = -static_cast<double>(loc.y);
-    pos_z = static_cast<double>(loc.z);
+  const auto& rot = transform.rotation;
+  double roll = static_cast<double>(rot.roll) * M_PI / 180.0;
+  double pitch = static_cast<double>(-rot.pitch) * M_PI / 180.0;
+  double yaw = static_cast<double>(-rot.yaw) * M_PI / 180.0;
+  if (gnss) {
+    // NavSatFix locates the antenna. Odometry locates the vehicle base.
+    double qx, qy, qz, qw;
+    euler_to_quaternion(roll, pitch, yaw, qx, qy, qz, qw);
+    const auto& [forward, left, up] = gnss->antenna_offset_flu;
+    double east, north, vertical;
+    rotate_to_world(qx, qy, qz, qw, forward, left, up, east, north, vertical);
+    pos_x -= east;
+    pos_y -= north;
+    pos_z -= vertical;
   }
 
   if (noise_cfg_.enabled) {
@@ -94,12 +84,6 @@ OdometryState CarlaOdometry::get_state(
     pos_y += noise_cfg_.pos_stddev_y * normal_(rng_);
     pos_z += noise_cfg_.pos_stddev_z * normal_(rng_);
   }
-
-  // Orientation (Euler deg → quaternion, ROS convention)
-  auto& rot = transform.rotation;
-  double roll = static_cast<double>(rot.roll) * M_PI / 180.0;
-  double pitch = static_cast<double>(-rot.pitch) * M_PI / 180.0;  // negate
-  double yaw = static_cast<double>(-rot.yaw) * M_PI / 180.0;  // negate CW→CCW
 
   if (noise_cfg_.enabled) {
     roll += (noise_cfg_.ori_stddev_roll * M_PI / 180.0) * normal_(rng_);
@@ -115,13 +99,10 @@ OdometryState CarlaOdometry::get_state(
   double vy_world = -static_cast<double>(velocity.y);
   double vz_world = static_cast<double>(velocity.z);
 
-  // Angular velocity: deg/s → rad/s, CARLA→ROS world, then rotate into body
-  // frame In CARLA (LHS, Y=South), a positive pitch is nose down, and a
-  // positive yaw is clockwise. In ROS (RHS, Y=North), the y and z rotation
-  // direction conventions perfectly negate the axis flip, so we only need to
-  // negate the angular velocity for the flipped Y and Z axes to match ROS RHS.
-  double wx_world = static_cast<double>(ang_vel_raw.x) * M_PI / 180.0;
-  double wy_world = -static_cast<double>(ang_vel_raw.y) * M_PI / 180.0;
+  // Angular velocity is an axial vector. Under the Y reflection it follows
+  // det(S) * S = diag(-1, 1, -1), then converts from degrees to radians.
+  double wx_world = -static_cast<double>(ang_vel_raw.x) * M_PI / 180.0;
+  double wy_world = static_cast<double>(ang_vel_raw.y) * M_PI / 180.0;
   double wz_world = -static_cast<double>(ang_vel_raw.z) * M_PI / 180.0;
 
   // Rotate world-frame vectors into body frame using inverse quaternion
@@ -172,9 +153,8 @@ OdometryState CarlaOdometry::get_state(
   return s;
 }
 
-bool CarlaOdometry::position_source(uint64_t& frame, double& sim_time) const {
-  if (mode_ != "gnss" || !gps_) return false;
-  return gps_->enu_source(frame, sim_time);
+std::optional<GnssPosition> CarlaOdometry::gnss_position(const CarlaGPS* gps) const {
+  return uses_gnss() && gps ? gps->latest_enu(gnss_use_noise_) : std::nullopt;
 }
 
 std::optional<OdometryState> CarlaOdometry::predict(double dt) const {

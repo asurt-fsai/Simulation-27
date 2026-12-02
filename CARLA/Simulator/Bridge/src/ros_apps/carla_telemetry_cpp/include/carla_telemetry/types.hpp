@@ -25,7 +25,15 @@ struct GpsState {
   double eph = 1.0;             // m, horizontal position error stddev
   double epv = 1.0;             // m, vertical position error stddev
   int satellites = 10;
-  double capture_time = 0.0;  // epoch seconds
+  double capture_time = 0.0;           // epoch seconds
+  double velocity_capture_time = 0.0;  // epoch seconds
+};
+
+struct GnssPosition {
+  uint64_t frame;
+  double sim_time;
+  std::array<double, 3> enu;
+  std::array<double, 3> antenna_offset_flu;
 };
 
 struct BatteryState {

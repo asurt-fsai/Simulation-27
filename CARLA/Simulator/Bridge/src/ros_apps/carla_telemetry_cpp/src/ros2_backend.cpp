@@ -571,7 +571,7 @@ void CarlaROS2Backend::publish_gps(const GpsState& g) {
   gps_pub_->publish(fix);
 
   geometry_msgs::msg::TwistStamped tw;
-  tw.header.stamp = stamp;
+  tw.header.stamp = epoch_to_stamp(g.velocity_capture_time);
   tw.header.frame_id = "map";
   tw.twist.linear.x = g.velocity_east;
   tw.twist.linear.y = g.velocity_north;

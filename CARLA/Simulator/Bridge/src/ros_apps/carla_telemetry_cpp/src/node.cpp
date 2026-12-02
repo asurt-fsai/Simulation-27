@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <stdexcept>
 
 #include "carla_telemetry/perf_monitor.hpp"
@@ -555,10 +556,6 @@ void CarlaTelemetryNode::setup_sensors() {
         odom_cfg["broadcast_tf"].as<bool>(false),
         odom_cfg["mode"].as<std::string>("standard"), origin_lat, origin_lon,
         origin_alt, gnss_use_noise, noise_cfg);
-    // In "gnss" mode the position comes from the GNSS stream, so the odom loop
-    // asks the odometry for the identity of the fix behind it, not the world
-    // frame.
-    odometry_->bind_gps(gps_.get());
     odom_follow_server_rate_ = odom_cfg["follow_server_rate"].as<bool>(false);
   }
 
@@ -947,7 +944,6 @@ void CarlaTelemetryNode::gps_loop(double hz) {
   using clock = std::chrono::steady_clock;
   double period = 1.0 / hz;
   auto next_time = clock::now();
-  auto prev_time = std::chrono::steady_clock::now();
 
   while (!shutdown_.load() && rclcpp::ok()) {
     auto now = clock::now();
@@ -964,18 +960,12 @@ void CarlaTelemetryNode::gps_loop(double hz) {
     if (!vehicle_ || !vehicle_->is_running()) continue;
 
     try {
-      auto wall_now = clock::now();
-      double dt = std::chrono::duration<double>(wall_now - prev_time).count();
-      prev_time = wall_now;
-
-      auto vel = vehicle_->actor()->GetVelocity();
-      double capture_time =
-          sim_now_epoch();  // shared sim clock (see sensor_clock.hpp)
-      auto state = gps_->update(vel.x, -vel.y, vel.z, dt);
-      if (state && backend_) {
-        state->capture_time = capture_time;
-        backend_->publish_gps(*state);
-      }
+      auto snapshot = vehicle_->world().GetSnapshot();
+      auto actor = snapshot.Find(vehicle_->actor()->GetId());
+      if (!actor) continue;
+      auto state =
+          gps_->update(actor->velocity, snapshot.GetTimestamp().elapsed_seconds);
+      if (state && backend_) backend_->publish_gps(*state);
     } catch (const std::exception&) {
     }
   }
@@ -1064,6 +1054,9 @@ void CarlaTelemetryNode::odom_loop(double hz) {
   double anchor_epoch = 0.0;
   bool have_anchor = false;
   double last_pub_stamp = 0.0;  // duplicate guard: stamps strictly increase
+  // A GNSS fix can arrive after the world snapshot it belongs to.
+  constexpr size_t kRecentActorFrames = 8;
+  std::map<uint64_t, carla::client::ActorSnapshot> recent_actor_frames;
 
   while (!shutdown_.load() && rclcpp::ok()) {
     auto now = clock::now();
@@ -1098,11 +1091,16 @@ void CarlaTelemetryNode::odom_loop(double hz) {
           sensor_sim_to_epoch(snapshot.GetTimestamp().elapsed_seconds);
       ServerRate::instance().report(frame);
 
-      uint64_t src_frame = frame;  // "standard": the world frame IS the source
-      double src_epoch = frame_epoch;
-      double src_sim_time = 0.0;
-      if (odometry_->position_source(src_frame, src_sim_time))  // gnss only
-        src_epoch = sensor_sim_to_epoch(src_sim_time);
+      auto actor = snapshot.Find(vehicle_->actor()->GetId());
+      if (!actor) continue;
+      if (odometry_->uses_gnss()) {
+        recent_actor_frames.try_emplace(frame, *actor);
+        if (recent_actor_frames.size() > kRecentActorFrames)
+          recent_actor_frames.erase(recent_actor_frames.begin());
+      }
+      auto gnss = odometry_->gnss_position(gps_.get());
+      const uint64_t src_frame = gnss ? gnss->frame : frame;
+      const double src_epoch = gnss ? sensor_sim_to_epoch(gnss->sim_time) : frame_epoch;
 
       if (!have_anchor || src_frame != anchor_frame) {
         // Decimate on the source frame number, the same way the LiDAR/camera/
@@ -1110,9 +1108,14 @@ void CarlaTelemetryNode::odom_loop(double hz) {
         // rate yields a frame SUBSET those sensors also keep, not a drifting
         // sample. Above the server rate this is always true.
         if (!sync_should_publish(src_frame, hz)) continue;
+        if (gnss) {
+          auto matching_actor = recent_actor_frames.find(src_frame);
+          if (matching_actor == recent_actor_frames.end()) continue;
+          actor = matching_actor->second;
+        }
         anchor_frame = src_frame;
         anchor_epoch = src_epoch;  // the sample's own time, not the frame's
-        anchor_state = odometry_->get_state(vehicle_->actor(), gps_.get());
+        anchor_state = odometry_->get_state(*actor, gnss);
         have_anchor = true;
       }
       if (!have_anchor) continue;

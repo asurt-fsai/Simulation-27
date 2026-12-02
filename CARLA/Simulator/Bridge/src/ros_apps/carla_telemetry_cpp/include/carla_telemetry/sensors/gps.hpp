@@ -41,25 +41,16 @@ class CarlaGPS {
            carla::SharedPtr<carla::client::Actor> vehicle, const Config& cfg,
            double origin_lat, double origin_lon, double origin_alt);
 
-  // Compute a noisy GPS reading; returns nullopt if no GNSS data yet.
-  std::optional<GpsState> update(double vx, double vy, double vz, double dt);
+  // Process one new GNSS fix and the latest independently timed CARLA velocity.
+  std::optional<GpsState> update(const carla::geom::Vector3D& velocity,
+                                 double velocity_sim_time);
 
   const GpsState& state() const { return state_; }
 
   bool get_latest_gt(double& lat, double& lon, double& alt);
 
-  bool get_latest_enu(double& east, double& north, double& up,
-                      bool use_noise = true) const;
-
-  // Identity of the GNSS measurement the cached ENU vectors were built from:
-  // the world frame it was produced in and its sim timestamp.
-  //
-  // Consumers use this to tell a fresh fix from a re-read of the same one —
-  // the GNSS stream runs at its own rate, so polling faster than that serves
-  // the same bytes repeatedly. Freshness is keyed on the measurement's own
-  // identity, never on comparing the values. Returns false if no GNSS fix has
-  // been processed yet.
-  bool enu_source(uint64_t& frame, double& sim_time) const;
+  // Read position and its source frame together.
+  std::optional<GnssPosition> latest_enu(bool use_noise) const;
 
   void destroy();
 
@@ -75,12 +66,9 @@ class CarlaGPS {
   std::mt19937 rng_;
   std::normal_distribution<double> normal_{0.0, 1.0};
 
-  // Cached ENU vectors (metres from user origin), written by update(), read by
-  // get_latest_enu()
-  double enu_noisy_[3] = {0.0, 0.0,
-                          0.0};  // noisy ENU (Gauss-Markov + white noise)
-  double enu_gt_[3] = {0.0, 0.0,
-                       0.0};  // ground-truth ENU (perfect GNSS reprojected)
+  // Cached ENU vectors (metres from user origin), read by latest_enu().
+  std::array<double, 3> enu_noisy_{};
+  std::array<double, 3> enu_gt_{};
   bool enu_valid_ = false;    // true once update() has completed at least once
   // Identity of the GNSS measurement the cached ENU vectors came from, written
   // together with them under lock_ so a reader never pairs one fix's frame

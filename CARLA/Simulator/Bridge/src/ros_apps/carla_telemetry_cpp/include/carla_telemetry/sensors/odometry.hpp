@@ -1,6 +1,6 @@
 #pragma once
 
-#include <carla/client/Actor.h>
+#include <carla/client/ActorSnapshot.h>
 
 #include <cstdint>
 #include <optional>
@@ -41,27 +41,12 @@ class CarlaOdometry {
       bool gnss_use_noise = true,
       const OdometryNoiseConfig& noise_cfg = OdometryNoiseConfig());
 
-  // Compute odometry from a CARLA vehicle actor.
-  OdometryState get_state(carla::SharedPtr<carla::client::Actor> vehicle,
-                          CarlaGPS* gps = nullptr);
+  // Compute odometry from a single CARLA vehicle snapshot.
+  OdometryState get_state(const carla::client::ActorSnapshot& vehicle,
+                          const std::optional<GnssPosition>& gnss = std::nullopt);
 
-  // Bind the GPS sensor whose stream feeds position in "gnss" mode. Only used
-  // by position_source(); get_state() still takes the pointer as an argument.
-  void bind_gps(CarlaGPS* gps) { gps_ = gps; }
-
-  // Identity of the measurement the position currently comes from.
-  //
-  // In "standard" mode position is read from the vehicle transform, which
-  // advances with the world frame — the caller's own frame number already
-  // identifies it, so this returns false and the caller keeps its default.
-  // In "gnss" mode position comes from the GNSS stream, which advances on its
-  // own schedule, so the world frame is the wrong identity: this reports the
-  // frame and sim timestamp of the fix behind the ENU cache instead.
-  //
-  // Returns true if the position source is tracked separately (gnss mode),
-  // setting `frame`/`sim_time` to that measurement's identity; false if the
-  // caller's own world frame is the correct identity.
-  bool position_source(uint64_t& frame, double& sim_time) const;
+  bool uses_gnss() const { return mode_ == "gnss"; }
+  std::optional<GnssPosition> gnss_position(const CarlaGPS* gps) const;
 
   // Dead-reckon the last state built by get_state() forward by dt seconds.
   //
@@ -87,7 +72,6 @@ class CarlaOdometry {
   OdometryNoiseConfig noise_cfg_;
   std::mt19937 rng_;
   std::normal_distribution<double> normal_{0.0, 1.0};
-  CarlaGPS* gps_ = nullptr;  // position source in "gnss" mode; not owned
 
   // Last state produced by get_state(), plus the world-frame velocities it was
   // built from (noise included, so predict() reproduces the same twist rather

@@ -71,16 +71,22 @@ def copy_changed_files(reference, overlay, bridge_binary=None):
                     path.name in (*builder.FS26_LAUNCHERS.get(path.parts[2], ()),
                                   "fs26_control_pair.py", "fs26_simple_bootstrap.py"))):
             continue
-        if (len(path.parts) == 9 and path.parts[:5] == ("CARLA", "Modules", "Perception", "Adapters", "CARLA")
+        if (len(path.parts) >= 8 and path.parts[:5] == ("CARLA", "Modules", "Perception", "Adapters", "CARLA")
                 and builder.PYTHON_ADAPTERS.get(path.parts[6]) == path.parts[5]
                 and status in ("A", "M")):
             package = path.parts[6]
+            relative = PurePosixPath(*path.parts[7:])
+            if package == "asurt_zed2i_sim" and relative.as_posix() in ("package.xml", "config/zed2i.yaml"):
+                builder.copy_python_adapter_metadata(package, relative, overlay)
+                continue
             supported = path.name in ("node.py", "weather.py") or (
-                package == "asurt_velodyne_sim" and path.name in ("scan.py", "ultra_puck.py"))
-            if path.parts[7] == package and supported:
+                package == "asurt_velodyne_sim" and path.name in ("scan.py", "ultra_puck.py")) or (
+                package == "asurt_zed2i_sim" and path.name == "legacy_motion.py")
+            if len(relative.parts) == 2 and relative.parts[0] == package and supported:
                 builder.copy_python_adapter_file(package, path.name, overlay)
                 continue
-            if path.parts[7] == "tests" and path.name.startswith("test_") and path.suffix == ".py":
+            if (len(relative.parts) == 2 and relative.parts[0] == "tests"
+                    and path.name.startswith("test_") and path.suffix == ".py"):
                 builder.copy(builder.REPOSITORY / path, overlay / builder.PERCEPTION / path.relative_to("CARLA/Modules/Perception"))
                 continue
         if path.parts[:2] == ("CARLA", "Modules") or path.parts[:3] == ("CARLA", "Simulator", "Bridge"):

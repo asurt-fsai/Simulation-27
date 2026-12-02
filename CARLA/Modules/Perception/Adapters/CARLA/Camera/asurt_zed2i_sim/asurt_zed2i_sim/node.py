@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 import rclpy
 from builtin_interfaces.msg import Time
-from geometry_msgs.msg import TransformStamped
+from geometry_msgs.msg import PoseStamped, TransformStamped
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -28,6 +28,7 @@ from zed_msgs.msg import Object, ObjectsStamped
 
 from .detection import CONE_LABEL_IDS, detect_stereo, draw_overlay
 from .clock_alignment import ClockOffsetCalibrator
+from .legacy_motion import LegacyMotion
 from .optics import Calibration
 from .overlay_sync import next_overlay_frame
 from .stereo_sync import StereoSynchronizer
@@ -103,6 +104,7 @@ class Zed2iStereoNode(Node):
             "yolo_template_threshold": 0.72,
             "sensor_rate_hz": 10.0,
             "publish_sensor_rgb": False,
+            "publish_legacy_motion_topics": False,
             "enable_temporal_tracking": True,
             "max_stereo_skew_s": 0.05,
             "legacy_objects_topic": "/zed/zed_node/obj_det/objects",
@@ -210,6 +212,11 @@ class Zed2iStereoNode(Node):
             ObjectsStamped, self.p["legacy_objects_topic"], 10)
         self.markers_pub = self.create_publisher(
             MarkerArray, "/zed/zed_node/cone_markers", 10)
+        self.legacy_motion = None
+        if self.p["publish_legacy_motion_topics"]:
+            self.legacy_motion = LegacyMotion()
+            self.legacy_odom_pub = self.create_publisher(Odometry, "/zed/zed_node/odom", 10)
+            self.legacy_pose_pub = self.create_publisher(PoseStamped, "/zed/zed_node/pose", 10)
         self.create_subscription(Clock, "/clock", self.on_clock, qos_profile_sensor_data)
         self.create_subscription(Odometry, "/odom", self.on_odometry, qos_profile_sensor_data)
         self.tf_pub = StaticTransformBroadcaster(self)
@@ -237,6 +244,8 @@ class Zed2iStereoNode(Node):
 
     def on_clock(self, msg):
         self.latest_clock_seconds = msg.clock.sec + msg.clock.nanosec * 1e-9
+        if self.legacy_motion is not None:
+            self.legacy_motion.observe_clock(msg.clock)
         now = time.monotonic()
         if not self.clock_calibration.due(now):
             return
@@ -271,6 +280,12 @@ class Zed2iStereoNode(Node):
         if all(math.isfinite(x) for x in (p.x, p.y, yaw)):
             self.pose = (float(p.x), float(p.y), float(yaw))
             self.pose_time = time.monotonic()
+        if self.legacy_motion is not None:
+            messages = self.legacy_motion.messages(msg)
+            if messages is not None:
+                odom, pose = messages
+                self.legacy_odom_pub.publish(odom)
+                self.legacy_pose_pub.publish(pose)
 
     def publish_tf(self):
         transforms = []

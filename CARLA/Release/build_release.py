@@ -134,6 +134,15 @@ def copy_python_adapter_file(package, filename, stack):
         copy(source, stack / destination)
 
 
+def copy_python_adapter_metadata(package, filename, stack):
+    adapter = ADAPTERS / PYTHON_ADAPTERS[package] / package / filename
+    source = REPOSITORY / "CARLA/Modules/Perception" / adapter
+    install = PERCEPTION_WORKSPACE / "install" / package / "share" / package
+    build_source = PERCEPTION_WORKSPACE / "src" / package
+    for destination in (PERCEPTION / adapter, build_source / filename, install / filename):
+        copy(source, stack / destination)
+
+
 def copy_driving_window(stack):
     editable = BRIDGE.joinpath(*DRIVING_SOURCE.parts[3:])
     for destination in (editable, DRIVING_INSTALL):
@@ -380,6 +389,9 @@ def build_stack(args, output, workspace):
     for package in PYTHON_ADAPTERS:
         for name in ("node.py", "weather.py"):
             copy_python_adapter_file(package, name, stack)
+    copy_python_adapter_file("asurt_zed2i_sim", "legacy_motion.py", stack)
+    for name in ("package.xml", "config/zed2i.yaml"):
+        copy_python_adapter_metadata("asurt_zed2i_sim", name, stack)
     copy_driving_window(stack)
     common = Path(OVERLAYS[0]) / "src"
     for package in ("asurt_msgs", "tf_helper"):

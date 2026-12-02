@@ -26,6 +26,8 @@ zed2i_stereo_node:
     sensor_rate_hz: 6.0
     max_stereo_skew_s: 0.05  # Strict timestamp tolerance, independently phased CARLA eyes
     enable_temporal_tracking: true
+    # Bridge-backed base pose on the legacy ZED topic names.
+    publish_legacy_motion_topics: true
     enable_weather_effects: true
     glare_scale: 0.8
     droplets_scale: 0.75

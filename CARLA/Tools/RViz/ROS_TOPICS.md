@@ -55,6 +55,7 @@ through `/asurt/control/reference_path`.
 | --- | --- | --- |
 | `/clock` | CARLA telemetry bridge | Simulation time for ASURT modules, RViz and bag recording. ZED and Velodyne subscribe directly. |
 | `/odom` | CARLA telemetry bridge | `nav_msgs/Odometry`, `map` → `base_link`. Required by the planners, controllers, cone mapper, trajectory, camera SLAM, LiDAR SLAM guard and alignment, fusion, and ZED camera adapter. |
+| `/zed/zed_node/odom`, `/zed/zed_node/pose` | ZED 2i stereo camera adapter | `nav_msgs/Odometry` and `geometry_msgs/PoseStamped` on the legacy ZED topic names. Both use the same accepted `/odom` sample. |
 | `/tf` | Bridge and enabled TF broadcasters | Dynamic transforms for RViz and ROS frame consumers. The bridge owns the vehicle pose. |
 | `/tf_static` | Bridge/static TF broadcasters and ZED adapter | Sensor mounting transforms for RViz and ROS frame consumers. |
 | `/drive` | One selected Control module, or the MCP reference driver in its own run | `ackermann_msgs/AckermannDriveStamped` consumed by the bridge in ROS driving mode. Speed is m/s and positive steering is left. |
@@ -77,6 +78,14 @@ The [bridge configuration](../../Simulator/Bridge/config/carla_interface_config.
 defines optional camera, LiDAR and feedback topics for sensor setups outside the
 default ASURT profiles. Service names, including `/sim/control/force_manual_control`,
 are listed separately there.
+
+The `publish_legacy_motion_topics` camera parameter controls the two ZED motion
+topics. They represent the vehicle base pose in the bridge's reference frame.
+The odometry topic preserves the input twist and both covariances. Both topics
+preserve the input timestamp and pose, and the adapter continues to publish
+only its static camera transforms. The streams depend on bridge odometry and
+carry no modeled visual-inertial tracking error. When `/clock` is available, the
+adapter ignores motion samples more than 500 ms away from that simulation time.
 
 The bridge applies full brake if an accepted `/drive` stream goes quiet for
 500 ms of wall time. A fresh valid command resumes drive when the vehicle is

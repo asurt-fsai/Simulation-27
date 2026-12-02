@@ -4,11 +4,13 @@
 #include <carla/geom/GeoLocation.h>
 #include <carla/geom/Transform.h>
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <tuple>
 
 #include "carla_telemetry/perf_monitor.hpp"
+#include "carla_telemetry/sensors/sensor_clock.hpp"
 
 namespace carla_telemetry {
 
@@ -196,14 +198,18 @@ void CarlaGPS::on_gnss(carla::SharedPtr<carla::sensor::SensorData> data) {
   last_gnss_ = gnss;
 }
 
-std::optional<GpsState> CarlaGPS::update(double vx, double vy, double vz,
-                                         double dt) {
+std::optional<GpsState> CarlaGPS::update(const carla::geom::Vector3D& velocity,
+                                         double velocity_sim_time) {
   carla::SharedPtr<carla::sensor::data::GnssMeasurement> gnss;
+  double dt = 0.0;
   {
     std::lock_guard<std::mutex> lk(lock_);
     gnss = last_gnss_;
+    if (!gnss || (enu_valid_ && gnss->GetFrame() <= enu_frame_)) {
+      return std::nullopt;
+    }
+    if (enu_valid_) dt = std::max(0.0, gnss->GetTimestamp() - enu_sim_time_);
   }
-  if (!gnss) return std::nullopt;
 
   // CARLA GNSS outputs absolute lat/lon using the map's built-in geo-reference.
   // We need to: (1) convert GNSS → ENU relative to map's geo-ref origin,
@@ -260,19 +266,11 @@ std::optional<GpsState> CarlaGPS::update(double vx, double vy, double vz,
       enu_gt[2] + noise_pos[2] + gps_bias_[2],
   };
 
-  // Cache both ENU vectors so get_latest_enu() can serve them without
-  // recomputation, together with the identity of the fix they came from so
-  // enu_source() can report it. Written under lock_ because the odometry loop
-  // reads the pair (position, source frame) from another thread and must never
-  // see one fix's frame number next to another fix's position.
+  // Cache both positions with their source frame for the odometry thread.
   {
     std::lock_guard<std::mutex> lk(lock_);
-    enu_gt_[0] = enu_gt[0];
-    enu_gt_[1] = enu_gt[1];
-    enu_gt_[2] = enu_gt[2];
-    enu_noisy_[0] = enu_noisy[0];
-    enu_noisy_[1] = enu_noisy[1];
-    enu_noisy_[2] = enu_noisy[2];
+    enu_gt_ = {enu_gt[0], enu_gt[1], enu_gt[2]};
+    enu_noisy_ = {enu_noisy[0], enu_noisy[1], enu_noisy[2]};
     enu_frame_ = static_cast<uint64_t>(gnss->GetFrame());
     enu_sim_time_ = gnss->GetTimestamp();
     enu_valid_ = true;
@@ -286,10 +284,10 @@ std::optional<GpsState> CarlaGPS::update(double vx, double vy, double vz,
   // Therefore: North = -South = -vy, East = vx, Down = -vz
   double vxy_noise = cfg_.gps_vxy_noise_density;  // discrete stddev, no sqrt_dt
   double vz_noise = cfg_.gps_vz_noise_density;
-  double vel_north = -vy + vxy_noise * normal_(rng_);
-  double vel_east = vx + vxy_noise * normal_(rng_);
-  double vel_down = -vz + vz_noise * normal_(rng_);
-  double speed = std::sqrt(vx * vx + vy * vy);
+  double vel_north = -velocity.y + vxy_noise * normal_(rng_);
+  double vel_east = velocity.x + vxy_noise * normal_(rng_);
+  double vel_down = -velocity.z + vz_noise * normal_(rng_);
+  double speed = std::hypot(velocity.x, velocity.y);
 
   state_.latitude = lat_noisy_rad * RAD_TO_DEG;
   state_.longitude = lon_noisy_rad * RAD_TO_DEG;
@@ -305,6 +303,8 @@ std::optional<GpsState> CarlaGPS::update(double vx, double vy, double vz,
   state_.eph = cfg_.eph;
   state_.epv = cfg_.epv;
   state_.satellites = cfg_.satellites_visible;
+  state_.capture_time = sensor_sim_to_epoch(gnss->GetTimestamp());
+  state_.velocity_capture_time = sensor_sim_to_epoch(velocity_sim_time);
 
   return state_;
 }
@@ -344,23 +344,11 @@ bool CarlaGPS::get_latest_gt(double& lat, double& lon, double& alt) {
   return true;
 }
 
-bool CarlaGPS::get_latest_enu(double& east, double& north, double& up,
-                              bool use_noise) const {
+std::optional<GnssPosition> CarlaGPS::latest_enu(bool use_noise) const {
   std::lock_guard<std::mutex> lk(lock_);
-  if (!enu_valid_) return false;
-  const double* src = use_noise ? enu_noisy_ : enu_gt_;
-  east = src[0];
-  north = src[1];
-  up = src[2];
-  return true;
-}
-
-bool CarlaGPS::enu_source(uint64_t& frame, double& sim_time) const {
-  std::lock_guard<std::mutex> lk(lock_);
-  if (!enu_valid_) return false;
-  frame = enu_frame_;
-  sim_time = enu_sim_time_;
-  return true;
+  if (!enu_valid_) return std::nullopt;
+  return GnssPosition{enu_frame_, enu_sim_time_, use_noise ? enu_noisy_ : enu_gt_,
+                      {cfg_.sp_x, -cfg_.sp_y, cfg_.sp_z}};
 }
 
 }  // namespace carla_telemetry
