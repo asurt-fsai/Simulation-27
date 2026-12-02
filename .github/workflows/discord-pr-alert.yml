@@ -16,7 +16,6 @@ jobs:
       - name: Send PR Alert to Discord
         env:
           PR_WEBHOOK: ${{ secrets.WEBHOOK_SIMULATION_REQUEST }}
-          MASTER_WEBHOOK: ${{ secrets.WEBHOOK_URL }}
           PR_ACTION: ${{ github.event.action }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -33,12 +32,10 @@ jobs:
 
           TARGET_LOWER="${BASE_BRANCH,,}"
           EMBED_COLOR="41371"
-          IS_INTEGRATION=false
 
           case "$TARGET_LOWER" in
             "staging"|"main")
               EMBED_COLOR="16750848"
-              IS_INTEGRATION=true
               ;;
           esac
 
@@ -62,7 +59,3 @@ jobs:
             }')
 
           curl -f -s -S -H "Content-Type: application/json" -d "$PAYLOAD" "$PR_WEBHOOK"
-
-          if [ "$IS_INTEGRATION" = true ] && [ -n "$MASTER_WEBHOOK" ]; then
-            curl -f -s -S -H "Content-Type: application/json" -d "$PAYLOAD" "$MASTER_WEBHOOK"
-          fi
