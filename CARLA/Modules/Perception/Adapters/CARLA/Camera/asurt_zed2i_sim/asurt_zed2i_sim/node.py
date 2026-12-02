@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 
+import cv2
 import numpy as np
 import rclpy
 from builtin_interfaces.msg import Time
@@ -101,6 +102,7 @@ class Zed2iStereoNode(Node):
             "yolo_cpu_threads": 2,
             "yolo_template_threshold": 0.72,
             "sensor_rate_hz": 10.0,
+            "publish_sensor_rgb": False,
             "enable_temporal_tracking": True,
             "max_stereo_skew_s": 0.05,
             "legacy_objects_topic": "/zed/zed_node/obj_det/objects",
@@ -153,6 +155,7 @@ class Zed2iStereoNode(Node):
         self.latest_clock_seconds = None
         self.last_display_age = None
         self.next_pair_wall = 0.0
+        self.pair_ready = None
         if self.p["vision_backend"] not in ("hsv", "yolo26"):
             raise ValueError("vision_backend must be 'hsv' or 'yolo26'")
         if self.p["vision_backend"] == "yolo26" and self.p["enable_legacy_detection"]:
@@ -163,8 +166,11 @@ class Zed2iStereoNode(Node):
                 cpu_threads=self.p["yolo_cpu_threads"],
                 template_threshold=self.p["yolo_template_threshold"],
             )
-            # Keep ROS image/clock callbacks responsive while the CPU runs
-            # the ONNX model. There is never more than one pending inference.
+        if self.p["enable_legacy_detection"] and (
+            self.yolo_detector is not None or self.p["publish_sensor_rgb"]
+        ):
+            # Keep at most one perception job in flight while the RGB feed
+            # continues at the sensor cadence.
             self.detection_pool = ThreadPoolExecutor(max_workers=1,
                                                       thread_name_prefix="asurt-yolo26")
         self.last_marker_ids = set()
@@ -208,6 +214,8 @@ class Zed2iStereoNode(Node):
         self.create_subscription(Odometry, "/odom", self.on_odometry, qos_profile_sensor_data)
         self.tf_pub = StaticTransformBroadcaster(self)
         self.publish_tf()
+        if self.p["publish_rate_hz"] >= self.p["sensor_rate_hz"]:
+            self.pair_ready = self.create_guard_condition(self.publish_pair)
         try:
             self.spawn_cameras()
         except Exception:
@@ -215,7 +223,8 @@ class Zed2iStereoNode(Node):
             raise
         self.refresh_weather()
         self.create_timer(0.75, self.refresh_weather)
-        self.create_timer(0.02, self.publish_pair)
+        if self.pair_ready is None:
+            self.create_timer(0.02, self.publish_pair)
         self.create_timer(0.02, self.publish_live_view)
         self.create_timer(4.0, self.report_capture)
         self.get_logger().info(
@@ -242,6 +251,8 @@ class Zed2iStereoNode(Node):
             epoch, snap.timestamp.elapsed_seconds, now, snap.frame
         ):
             self.clock_offset = self.clock_calibration.offset
+            if self.pair_ready is not None:
+                self.pair_ready.trigger()
             self.get_logger().info(
                 f"ZED clock epoch offset locked to {self.clock_offset:.6f}s "
                 f"from {len(self.clock_calibration.samples)} paired samples "
@@ -359,8 +370,8 @@ class Zed2iStereoNode(Node):
             return
         try:
             arrived = time.monotonic()
-            bgr = np.frombuffer(img.raw_data, dtype=np.uint8).reshape(
-                img.height, img.width, 4)[:, :, :3].copy()
+            pixels = np.frombuffer(img.raw_data, dtype=np.uint8).reshape(img.height, img.width, 4)
+            bgr = cv2.cvtColor(pixels, cv2.COLOR_BGRA2BGR)
             with self.lock:
                 self.capture_counts[eye] += 1
                 previous = self.capture_prev_wall[eye]
@@ -371,6 +382,8 @@ class Zed2iStereoNode(Node):
                 self.stereo.add(eye, img.frame, img.timestamp, bgr, arrived)
                 if eye == "left" and (self.latest_left is None or img.frame > self.latest_left[0]):
                     self.latest_left = (img.frame, bgr, img.timestamp, arrived)
+            if self.pair_ready is not None and not self.destroyed and rclpy.ok():
+                self.pair_ready.trigger()
         except Exception as exc:
             self.get_logger().warning(f"Stereo callback dropped {eye}: {exc}")
 
@@ -483,7 +496,7 @@ class Zed2iStereoNode(Node):
         # Buffer bounded stereo frames until a capture-time epoch is known.
         # Never mislabel an old captured pair with the current /clock value.
         now = time.monotonic()
-        if self.clock_offset is None or now < self.next_pair_wall:
+        if self.clock_offset is None or (self.pair_ready is None and now < self.next_pair_wall):
             return
         timing_start = time.perf_counter()
         with self.lock:
@@ -494,14 +507,17 @@ class Zed2iStereoNode(Node):
             frame = left[0]
             self.capture_pair_count += 1
             self.capture_skew_max = max(self.capture_skew_max, skew)
-        self.next_pair_wall = now + 1.0 / max(1.0, self.p["publish_rate_hz"])
+        if self.pair_ready is None:
+            self.next_pair_wall = now + 1.0 / max(1.0, self.p["publish_rate_hz"])
         # Use the source-frame stamps rather than wall-time callback arrival.
         # Approximate synchronization is strictly bounded to the configured
         # skew; its effect on moving-scene depth still requires validation.
         stamp = stamp_seconds(left[2] + self.clock_offset)
-        images = {}
-        for eye, img in (("left", self.process_left(left)), ("right", self.process_eye("right", right))):
-            images[eye] = img
+        if self.p["publish_sensor_rgb"]:
+            images = {"left": left[1], "right": right[1]}
+        else:
+            images = self.process_pair(left, right)
+        for eye, img in images.items():
             optical_frame = f"zed_{eye}_camera_optical_frame"
             # Topic contracts remain available, but avoid serializing a
             # 0.7 MB ROS Image when no consumer has subscribed.
@@ -526,7 +542,15 @@ class Zed2iStereoNode(Node):
                 self.get_logger().error(f"YOLO26 inference failed: {exc}")
             self.detection_future = None
         self.detection_future = self.detection_pool.submit(
-            self.publish_detections, images, stamp, left, image_ms)
+            self.detect_pair, images, stamp, left, right, image_ms)
+
+    def process_pair(self, left, right):
+        return {"left": self.process_left(left), "right": self.process_eye("right", right)}
+
+    def detect_pair(self, images, stamp, left, right, image_ms):
+        if self.p["publish_sensor_rgb"]:
+            images = self.process_pair(left, right)
+        self.publish_detections(images, stamp, left, image_ms)
 
     def publish_detections(self, images, stamp, source, image_ms):
         frame = source[0]

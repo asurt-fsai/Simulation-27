@@ -6,7 +6,9 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/camera-inference-env.sh"
 
 detector_overrides=()
 if [[ ${ASURT_COMPETITION_RAW:-0} == 1 ]]; then
-    detector_overrides+=(-p sensor_rate_hz:=13.4 -p publish_rate_hz:=30.0 -p image_width:=960 -p image_height:=540)
+    detector_overrides+=(-p sensor_rate_hz:=30.0 -p publish_rate_hz:=30.0
+                        -p image_width:=1280 -p image_height:=720
+                        -p max_stereo_skew_s:=0.01 -p publish_sensor_rgb:=true)
 fi
 if [[ -n "${ASURT_VISION_BACKEND:-}" ]]; then
     detector_overrides+=(-p "vision_backend:=$ASURT_VISION_BACKEND")

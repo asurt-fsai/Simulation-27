@@ -40,9 +40,11 @@ ASURT_COMPETITION_RAW=1 ~/.local/share/asurt/current/bin/asurt start
 Set the controller's planner input topic and select its planner explicitly, or
 use the module's own ROS remaps. This mode disables planner discovery, the
 compatibility relay and the bridge's synthetic `/drive` receipt timeout.
-The simulation ZED adapter requests 13.4 Hz at 960×540, matching the dimensions
-published by the 2026 HD1080 profile after downscaling. The VLP-32C continues at
-10 revolutions per second. Runtime load can reduce delivered rates.
+The simulation ZED adapter captures both eyes at 1280×720 with a 30 fps target
+and publishes the CARLA RGB captures as pairs arrive. The perception worker
+applies modeled lens effects and noise to the images used for detections and
+the detection overlay. The VLP-32C continues at 10 revolutions per second.
+Runtime load can reduce delivered rates.
 
 For a routed local controller, System Manager applies a direct ROS remap when
 the selected provider is a bundled map-frame planner. The controller publishes
