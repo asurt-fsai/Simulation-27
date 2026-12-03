@@ -3,6 +3,7 @@
 
 import argparse
 import json
+from pathlib import Path
 import sys
 
 import module_control
@@ -17,7 +18,10 @@ def main():
     args = parser.parse_args()
     entries = module_control.definitions()
     if args.state:
-        sys.path.insert(0, "/mnt/e/ASURT/Simulation/CARLA/Launchers")
+        launchers = module_control.ROOT / "Simulation/CARLA/Launchers"
+        if not (launchers / "session.py").is_file():
+            launchers = Path(__file__).resolve().parents[2] / "Simulator/Launchers"
+        sys.path.insert(0, str(launchers))
         from session import running_session
         print(json.dumps(module_control.live_states(running_session()), indent=2))
         return

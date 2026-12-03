@@ -656,7 +656,7 @@ def inferred_fields(package, directory):
     groups = {"control": "Control", "controller": "Control", "planning": "PathPlanning", "planner": "PathPlanning",
               "perception": "Perception", "slam": "SLAM", "localization": "SLAM"}
     group = next((groups[token] for token in re.split(r"[_-]", package.lower()) if token in groups), "Custom")
-    fields = {"id": package, "label": label, "group": group, "drive_topic": "/drive" if group == "Control" else ""}
+    fields = {"id": package, "label": label, "group": group, "drive_topic": ""}
     values = module_metadata(directory)
     for key in (*fields, "topic", "dependencies", "arguments", "planner_input_topic"):
         if key in values:

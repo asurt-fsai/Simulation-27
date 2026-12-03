@@ -125,6 +125,28 @@ reference = create_subscription<nav_msgs::msg::Path>(path, 10, callback);
         self.assertIn("/skidpad_2027/path:=/planning/classical/path", selected.command())
         self.assertEqual(module_inputs.planner_subscription(dict(inputs, **{"/other": module_inputs.PATH})), "")
 
+    def test_imported_controller_uses_the_original_command_topic_for_remapping(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            executable = root / "lib/example/example_node"
+            executable.parent.mkdir(parents=True)
+            executable.touch()
+            package = root / "share/example"
+            package.mkdir(parents=True)
+            (package / "package.xml").touch()
+            (package / "controller.py").write_text("""
+from ackermann_msgs.msg import AckermannDriveStamped
+from nav_msgs.msg import Path
+self.create_subscription(Path, '/input_path', self.receive, 10)
+self.create_publisher(AckermannDriveStamped, '/ackr', 10)
+""")
+            self.assertEqual(module_inputs.executable_package(executable), package)
+            inputs, _, outputs = module_inputs.scan_topics(package)
+        self.assertEqual(module_inputs.planner_subscription(inputs), "/input_path")
+        self.assertEqual(module_inputs.output_defaults(outputs), ("/drive", "/ackr"))
+        ambiguous = dict(outputs, **{"/command_preview": outputs["/ackr"]})
+        self.assertEqual(module_inputs.output_defaults(ambiguous), ("", ""))
+
     def test_switching_to_a_local_build_keeps_saved_input_settings(self):
         settings = {"modes": {"input_source": "perception"}, "topics": {"/odom": "/test/odometry"}}
         with tempfile.TemporaryDirectory() as directory, mock.patch.multiple(

@@ -697,6 +697,7 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
                         current = managed.snapshot()
                         if routed_controller:
                             current[routed_controller.name]["path_topic"] = controller_relay.ready_topic()
+                            current[routed_controller.name]["drive_output"] = CONTROL_COMMAND_TOPIC
                         if current != previous:
                             temporary = report.with_suffix(".tmp")
                             temporary.write_text(json.dumps(current, indent=2) + "\n")
@@ -733,6 +734,14 @@ def profile_display(profile):
     if profile == "linux":
         return os.environ.get("DISPLAY") or ":0"
     return ":1" if profile == "novnc" else ":0"
+
+
+def session_ros_environment(session):
+    env = dict(os.environ)
+    if session and "ros_domain_id" in session:
+        domain = str(session["ros_domain_id"])
+        env.update(ROS_DOMAIN_ID=domain, ASURT_ROS_DOMAIN_ID=domain)
+    return env
 
 
 def tool_path(action, default):
@@ -776,7 +785,7 @@ def tool(profile, action, arguments, expected_session=None):
             raise RuntimeError(f"Use the {data['profile']} tool shortcut for the running simulator.")
     if standalone and profile != "novnc":
         display = os.environ.get("DISPLAY", display)
-    window_env = dict(os.environ, DISPLAY=display)
+    window_env = dict(session_ros_environment(data if data and data["profile"] == profile else None), DISPLAY=display)
     if profile == "novnc":
         window_env.pop("WAYLAND_DISPLAY", None)
         window_env["QT_QPA_PLATFORM"] = "xcb"
@@ -840,7 +849,7 @@ def tool(profile, action, arguments, expected_session=None):
     directory = LOG_ROOT / "tools"
     directory.mkdir(parents=True, exist_ok=True)
     bound = action in LIVE_TOOLS and data and data["profile"] == profile and data["phase"] == "ready"
-    lock_name = action if action in (*RVIZ_PRESETS, "manager", "ros-bags", "trackdraw") else f"{action}-{profile}"
+    lock_name = action if action in (*RVIZ_PRESETS, "ros-bags") else f"{action}-{profile}"
     if bound and action not in RVIZ_PRESETS:
         lock_name = f"{lock_name}-{Path(data['state']).parent.name}"
     with (directory / f"{lock_name}.lock").open("a") as lock:
@@ -940,7 +949,7 @@ def stop_for_map_switch(profile, map_key, expected_session):
     if active["phase"] != "ready":
         raise RuntimeError("Wait for the current simulator to finish starting.")
     if active["map_key"] == map_key:
-        return
+        return active
     pack = MAP_PACKS.get(map_key)
     if pack:
         if profile == "windows":
@@ -955,7 +964,7 @@ def stop_for_map_switch(profile, map_key, expected_session):
             raise RuntimeError("A different simulator session started while switching maps.")
         # The receipt is removed before the supervisor releases its launch lock.
         if process_start(active["pid"]) != active["start"]:
-            return
+            return active
         if time.monotonic() >= deadline:
             raise TimeoutError("The current simulator is still shutting down.")
         time.sleep(0.25)
@@ -985,7 +994,12 @@ def main():
         if args.packed_candidate and args.profile == "windows":
             parser.error("The Linux pak candidate requires WSLg or noVNC")
         if args.action == "switch-map":
-            stop_for_map_switch(args.profile, args.map, args.session_state)
+            previous = stop_for_map_switch(args.profile, args.map, args.session_state)
+            if previous and previous["map_key"] == args.map:
+                return
+            if previous and "ros_domain_id" in previous:
+                domain = str(previous["ros_domain_id"])
+                os.environ.update(ROS_DOMAIN_ID=domain, ASURT_ROS_DOMAIN_ID=domain)
         try:
             supervisor(args.profile, args.candidate, args.acceptance, args.packed_candidate, args.map)
         except RendererStartupError as exc:

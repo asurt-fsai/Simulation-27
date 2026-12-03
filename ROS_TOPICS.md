@@ -1,6 +1,7 @@
 # ASURT CARLA ROS 2 topic reference
 
-This reference covers Release `v0.1.69-flat` on Windows and Ubuntu. A fresh
+This reference covers Release `v0.1.70-flat` on Windows and Ubuntu, including
+the noVNC profile on Windows. A fresh
 install starts the CARLA bridge, ZED 2i, Velodyne LiDAR, LiDAR Cone Detection,
 and ZED Legacy Converter. SLAM, planning, and control modules start off.
 Saved module switches, local builds, and parameters can change the graph.
@@ -56,6 +57,27 @@ the run.
 For a team planner, add its configured path and status topics after checking the
 graph. In playback, **All recorded topics** can replay `/drive` on the isolated
 domain used by the player and RViz.
+
+## Connect a team module
+
+In **Module Settings → Add module**, choose **GitHub link**, **ZIP file**, or
+**Manually**. For a manual build, select the node executable and its ROS setup
+script. Use the module's original topic names when configuring its inputs and
+outputs. The **Inputs** tab shows discovered subscriptions and offers compatible
+sources, including live publishers in the simulator's ROS domain.
+
+| Module role | ASURT handoff |
+| --- | --- |
+| Perception | Publish camera cone detections to `/perception_landmarks` in `base_link` or LiDAR cone detections to `/lidar/cones` in `velodyne`. Both use `asurt_msgs/msg/LandmarkArray`. |
+| SLAM or mapping | Publish the selected cone map to `/map/global_cones` using `asurt_msgs/msg/LandmarkArray` in `map`. |
+| Planning | Register the module's driveable `nav_msgs/msg/Path` output. Bundled planners use `/planning/<planner>/path`. Select the registered path in **Sim Settings → Autonomous planner**. |
+| Control | Enter the controller's original Ackermann command output, such as `/ackr` or `/drive`. System Manager routes `ackermann_msgs/msg/AckermannDriveStamped` to the bridge on `/drive`. If the controller's original path input is `/skidpad_2027/path`, that is the source to remap to a planner output such as `/planning/classical/path`. |
+
+Module authors can provide `asurt-module.json` with `topic`, `drive_topic`,
+`planner_input_topic`, and an `input_topics` mapping of original names to message
+types. Use it for topic names that a source scan cannot resolve, or when the
+package publishes multiple command or path streams. Verify the effective ROS
+names after enabling the module. [Module registration guide](CARLA/Release/README.md#edit-a-module-or-tool)
 
 ## Weather and tyre grip
 
@@ -115,6 +137,8 @@ timestamps and `PointCloud2` fields retain their usual format.
 `/drive`, `/sim/control/brake`, `/sim/control/drag_coefficient`,
 `/sim/spawn_point`, `/sim/start`, and `/sim/stop` are bridge subscriptions.
 The corresponding controller or operator tool supplies the publisher.
+The **Release ROS brake** button explicitly clears the simulator's latched
+`/sim/control/brake` command.
 
 The [bridge configuration](CARLA/Simulator/Bridge/config/carla_interface_config.yaml) also
 defines optional camera, LiDAR and feedback topics for sensor setups outside the
@@ -180,7 +204,9 @@ Adaptive Pure Pursuit controllers take the selected planner path through their
 adapter and publish `/drive`. The adapter uses `/odom` as the default odometry
 source for Adaptive Pure Pursuit and passes paths to the controllers in
 `base_link` on `/asurt/fs26/control/path`. It forwards odometry on
-`/asurt/fs26/control/odom`. [FS-System-26 adapter](CARLA/Modules/Control/Launch/fs26_control_pair.py)
+`/asurt/fs26/control/odom`. The bundled controllers report status on
+`/status/simple_pure_pursuit` and `/status/adaptive_pure_pursuit`.
+[FS-System-26 adapter](CARLA/Modules/Control/Launch/fs26_control_pair.py)
 
 For a configured local controller, System Manager can remap directly to a
 supported bundled map-frame planner. When it uses the compatibility relay,

@@ -528,9 +528,10 @@ class ControlCenter:
                 if not latest or latest["state"] != active["state"]:
                     self.messages.put((False, "The simulator session changed."))
                     return
+                domain = str(latest.get("ros_domain_id", os.environ.get("ROS_DOMAIN_ID", "46")))
                 result = subprocess.run(["ros2", "topic", "pub", "--once", "-w", "1", "/sim/control/brake",
                                          "std_msgs/msg/Bool", "{data: false}"],
-                                        capture_output=True, text=True, timeout=8)
+                                        env=dict(os.environ, ROS_DOMAIN_ID=domain), capture_output=True, text=True, timeout=8)
                 self.messages.put((result.returncode == 0, "ROS brake release sent." if not result.returncode
                                    else result.stderr.strip() or "Could not release the ROS brake."))
             except (OSError, subprocess.TimeoutExpired) as error:
