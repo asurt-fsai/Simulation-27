@@ -265,7 +265,7 @@ class ControlCenter:
         right = tk.Frame(main, bg=BG)
         right.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
         for section, names in (
-            ("Simulator", ("Quit CARLA",)),
+            ("Simulator", ("Quit CARLA", "Release ROS brake")),
             ("Tools", tuple(TOOLS)),
         ):
             frame = tk.Frame(right, bg=PANEL, padx=14, pady=14)
@@ -284,8 +284,8 @@ class ControlCenter:
             buttons.pack(fill="x")
             buttons.columnconfigure((0, 1), weight=1, uniform="tools")
             for index, name in enumerate(names):
-                action = self.confirm_quit if name == "Quit CARLA" else (
-                    lambda n=name: self.launch_tool(n))
+                action = {"Quit CARLA": self.confirm_quit, "Release ROS brake": self.release_brake}.get(
+                    name, lambda n=name: self.launch_tool(n))
                 button = self.button(buttons, name, action)
                 self.tool_buttons[name] = button
                 button.configure(padx=5, pady=5, wraplength=130,
@@ -367,12 +367,19 @@ class ControlCenter:
             self.show_details(item["id"])
         self.update_module_scroll()
 
+    def active_session(self):
+        active = running_session()
+        if active and os.environ.get("DISPLAY") in (":1", ":1.0") and "novnc" in PROFILES:
+            return active if active["profile"] == "novnc" else None
+        return active
+
     def refresh(self, *, schedule=True):
         try:
-            active = running_session()
+            active = self.active_session()
             ready = bool(active and active["phase"] == "ready")
             self.weather_status.configure(state="normal" if ready else "disabled")
             self.tool_buttons["Quit CARLA"].configure(state="normal" if active else "disabled")
+            self.tool_buttons["Release ROS brake"].configure(state="normal" if ready else "disabled")
             for name, action in TOOLS.items():
                 if action in SESSION_REQUIRED_TOOLS:
                     self.tool_buttons[name].configure(state="normal" if ready else "disabled")
@@ -461,7 +468,7 @@ class ControlCenter:
         self.task("--enable-group" if enabled else "--disable-group", group)
 
     def launch_tool(self, name):
-        active = running_session()
+        active = self.active_session()
         running = self.tool_processes.get(name)
         if running and running[0].poll() is None:
             self.info.set(f"{name} is already open.")
@@ -480,7 +487,10 @@ class ControlCenter:
             if action in SESSION_REQUIRED_TOOLS and (not active or active["phase"] != "ready"):
                 self.info.set(f"Start a simulator before opening {name}.")
                 return
-            args = ["auto", action]
+            if action == "map-packs" and "novnc" in PROFILES and os.environ.get("DISPLAY") in (":1", ":1.0"):
+                args = ["novnc", action]
+            else:
+                args = ["auto", action]
             if active and action not in ("trackdraw", "ros-bags"):
                 args.extend(["--session-state", active["state"]])
         command = [sys.executable, LAUNCH / "session.py", *args]
@@ -501,6 +511,32 @@ class ControlCenter:
         if messagebox.askyesno("Quit CARLA", "Stop the current CARLA simulator?",
                                parent=self.root):
             self.launch_tool("Quit CARLA")
+
+    def release_brake(self):
+        active = self.active_session()
+        if not active or active["phase"] != "ready" or self.busy:
+            return
+        if not messagebox.askyesno("Release simulator brake", "Release the ROS brake? The simulated car may move immediately.",
+                                   parent=self.root):
+            return
+        self.busy = True
+        self.info.set("Releasing the simulator’s ROS brake…")
+
+        def send():
+            try:
+                latest = self.active_session()
+                if not latest or latest["state"] != active["state"]:
+                    self.messages.put((False, "The simulator session changed."))
+                    return
+                result = subprocess.run(["ros2", "topic", "pub", "--once", "-w", "1", "/sim/control/brake",
+                                         "std_msgs/msg/Bool", "{data: false}"],
+                                        capture_output=True, text=True, timeout=8)
+                self.messages.put((result.returncode == 0, "ROS brake release sent." if not result.returncode
+                                   else result.stderr.strip() or "Could not release the ROS brake."))
+            except (OSError, subprocess.TimeoutExpired) as error:
+                self.messages.put((False, str(error)))
+
+        threading.Thread(target=send, daemon=True).start()
 
     def poll(self):
         for name, (process, log, offset) in tuple(self.tool_processes.items()):

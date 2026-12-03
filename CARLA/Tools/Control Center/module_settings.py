@@ -26,7 +26,7 @@ class ModuleSettings:
         "group": "Group",
         "topic": "Published ROS topic",
         "drive_topic": "Drive command output (AckermannDriveStamped)",
-        "planner_input_topic": "Original planner subscription (nav_msgs/Path, optional)",
+        "planner_input_topic": "Original planner input override (leave blank for auto)",
         "dependencies": "Dependencies (comma-separated IDs)",
         "binary": "Local executable",
         "setup": "ROS workspace setup script (optional)",
@@ -219,6 +219,7 @@ class ModuleSettings:
         self.input_selection = {key: dict(value) for key, value in values.get("input_settings", {}).items()}
         self.input_modes = dict(values.get("input_modes", {}))
         self.scanned_inputs = values.get("scanned_inputs", {})
+        self.detected_planner_input = values.get("detected_planner_input", "")
         for key, variable in self.variables.items():
             variable.set(values.get(key, ""))
             self.entries[key].configure(state="normal" if editable else "readonly")
@@ -288,13 +289,17 @@ class ModuleSettings:
 
     def update_controller_fields(self):
         controller = self.is_controller()
+        hint = self.fields["planner_input_topic"]
+        if self.detected_planner_input:
+            hint += f"\nDetected from source: {self.detected_planner_input}"
+        self.labels["planner_input_topic"].configure(text=hint)
         for key in ("drive_topic", "planner_input_topic"):
             for field in (self.labels[key], self.entries[key]):
                 field.grid() if controller else field.grid_remove()
 
     def show_inputs(self, _event):
         if hasattr(self, "input_slots") and self.views.select() == str(self.inputs_tab):
-            topic = self.variables["planner_input_topic"].get().strip()
+            topic = self.variables["planner_input_topic"].get().strip() or self.detected_planner_input
             if self.is_controller() and module_inputs.TOPIC.fullmatch(topic):
                 self.input_slots[topic] = module_inputs.PATH
                 self.detected_input_slots.add(topic)
@@ -314,7 +319,7 @@ class ModuleSettings:
         builtin_inputs = module_inputs.BUILTIN_TOPICS.get(builtin, {})
         self.detected_input_slots = set(builtin_inputs)
         self.input_slots = dict(builtin_inputs, **self.scanned_inputs)
-        if topic := self.variables["planner_input_topic"].get().strip():
+        if topic := self.variables["planner_input_topic"].get().strip() or self.detected_planner_input:
             self.input_slots[topic] = module_inputs.PATH
             self.detected_input_slots.add(topic)
         for topic in self.input_selection.get("topics", {}):
@@ -495,6 +500,9 @@ class ModuleSettings:
                 return
             self.input_scan_running = False
             if generation == self.input_generation:
+                if scanned:
+                    self.detected_planner_input = module_inputs.planner_subscription(scanned)
+                    self.update_controller_fields()
                 saved = self.sources.get(self.selected, {}).get("input_settings", {})
                 original = {target: source for source, target in saved.get("topics", {}).items()}
                 live = {original.get(topic, topic): kind for topic, kind in live.items()}
@@ -521,7 +529,8 @@ class ModuleSettings:
             kind = self.input_slots.get(source, "")
             if "/msg/" in kind and target in publishers and publishers[target] != kind:
                 raise ValueError(f"{target} publishes {publishers[target]}. {source} needs {kind}.")
-        return {"input_settings": values, "input_modes": self.input_modes, "scanned_inputs": self.input_slots}
+        return {"input_settings": values, "input_modes": self.input_modes, "scanned_inputs": self.input_slots,
+                "detected_planner_input": self.detected_planner_input}
 
     def save_inputs(self):
         try:
@@ -736,7 +745,9 @@ class ModuleSettings:
     def open_source(self):
         try:
             directory = self.source_folder()
-            if (os.environ.get("WSL_DISTRO_NAME") or os.environ.get("WSL_INTEROP")
+            if os.environ.get("ASURT_PROFILE") == "windows" and os.environ.get("DISPLAY") in (":1", ":1.0"):
+                subprocess.Popen(["thunar", str(directory)])
+            elif (os.environ.get("WSL_DISTRO_NAME") or os.environ.get("WSL_INTEROP")
                     or os.environ.get("ASURT_PROFILE") == "windows"):
                 path = subprocess.check_output(["wslpath", "-w", str(directory)], text=True, timeout=5).strip()
                 explorer = shutil.which("explorer.exe")
@@ -827,6 +838,7 @@ class ModuleSettings:
         fields.update(binary=str(binary), setup=str(result["setup"]))
         fields[source_kind] = dict(result[source_kind], package_source=str(folder))
         fields["scanned_inputs"], fields["input_modes"] = module_inputs.scan_inputs(folder)
+        fields["detected_planner_input"] = module_inputs.planner_subscription(fields["scanned_inputs"])
         if rebuild and not fields["input_modes"]:
             fields["input_modes"] = existing.get("input_modes", {})
         choices = dict(existing.get("input_settings", {}))

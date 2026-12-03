@@ -136,6 +136,12 @@ elif [[ "$action" == start-wslg ]]; then
 elif [[ "$action" == start-novnc ]]; then
     action=start
     profile=novnc
+elif [[ "$action" == manager-novnc ]]; then
+    action=manager
+    profile=novnc
+elif [[ "$action" == stop-novnc ]]; then
+    action=stop
+    profile=novnc
 elif [[ "$action" == open-map-native ]]; then
     profile="$ASURT_PROFILE"
     action=open-map

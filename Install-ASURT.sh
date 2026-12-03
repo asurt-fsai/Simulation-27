@@ -432,8 +432,9 @@ PY
     if [[ "$platform" == windows || "$wsl2" == true ]]; then
         packages+=(vulkan-tools libdrm2 libxcb1 libx11-xcb1 libxcb-dri3-0 libxcb-present0
             libxcb-xfixes0 libxcb-sync1 libxcb-randr0 libxcb-shm0 libxshmfence1 libexpat1 zlib1g libzstd1)
-        if [[ "$with_wsl_runtime" == true && -f "$root/.private-viewer" ]]; then
-            packages+=(tigervnc-standalone-server novnc websockify x11-utils openbox)
+        if [[ "$platform" == windows && "$with_wsl_runtime" == true ]]; then
+            packages+=(tigervnc-standalone-server novnc websockify x11-utils xdg-user-dirs dbus-x11
+                xfce4-session xfce4-settings xfce4-panel xfdesktop4 xfwm4 xfce4-terminal thunar)
         fi
     fi
     if [[ "$platform" == linux ]]; then
@@ -447,6 +448,10 @@ PY
         apt_for_asurt update
         apt_for_asurt install -y "${missing[@]}"
     fi
+fi
+if [[ "$platform" == windows && "$with_wsl_runtime" == true ]]; then
+    mkdir -p -- "$root"
+    touch -- "$root/.private-viewer"
 fi
 if [[ "$skip_dependencies" == false && ( "$platform" == windows || "$wsl2" == true ) ]]; then
     [[ "$wsl2" == true ]] || {

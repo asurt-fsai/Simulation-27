@@ -212,6 +212,7 @@ if ($WithWslg) {
     $privateViewer=$LASTEXITCODE -eq 0
     if ($privateViewer) {
         $shortcutActions['ASURT FlatAsphalt noVNC']='open-map-novnc --map flat-asphalt'
+        $shortcutActions['ASURT System Manager noVNC']='manager-novnc'
         $shortcutActions['ASURT noVNC Viewer']='novnc-viewer'
     }
 }
@@ -225,7 +226,7 @@ $native=New-Object -ComObject WScript.Shell
 foreach ($directory in @([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'))) {
     $folder=Join-Path $directory 'ASURT CARLA'
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
-    foreach ($obsolete in @('ASURT CARLA Tools','ASURT FlatAsphalt noVNC','ASURT noVNC Viewer',
+    foreach ($obsolete in @('ASURT CARLA Tools','ASURT FlatAsphalt noVNC','ASURT System Manager noVNC','ASURT noVNC Viewer',
                            'ASURT Silverstone Split noVNC','ASURT FlatAsphalt WSLg','ASURT Silverstone Split WSLg',
                            'ASURT Silverstone Split')) {
         if (!$shortcutActions.Contains($obsolete)) {
@@ -241,6 +242,7 @@ foreach ($directory in @([Environment]::GetFolderPath('Desktop'),[Environment]::
             'ASURT FlatAsphalt' { 'start' }
             'ASURT FlatAsphalt WSLg' { 'start-wslg' }
             'ASURT FlatAsphalt noVNC' { 'start-novnc' }
+            'ASURT System Manager noVNC' { 'manager' }
             'ASURT Silverstone Split*' { 'silverstone-split' }
             default { $shortcutActions[$name] }
         }

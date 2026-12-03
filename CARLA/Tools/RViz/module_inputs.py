@@ -251,14 +251,26 @@ def python_inputs(source):
     return {name: kind for name, kind in inputs.items() if name not in outputs}, modes
 
 
-CPP_INPUT = re.compile(r'create_subscription\s*<\s*([\w:]+)\s*>\s*\(\s*"(/[^"\s]+)"')
+CPP_INPUT = re.compile(r'create_subscription\s*<\s*([\w:]+)\s*>\s*\(\s*(?:"(/[^"\s]+)"|(\w+))\s*,')
+CPP_NODE_TOPIC = re.compile(r'\b(\w+)\s*=\s*topics\.value\(\s*"(\w+)"\s*,\s*"(/[^"\s]+)"\s*\)')
 SKIP = {"build", "install", "log", "test", "tests", "examples", "third_party", "vendor", "__pycache__"}
+
+
+def planner_subscription(inputs):
+    paths = [topic for topic, kind in inputs.items() if kind == PATH and TOPIC.fullmatch(topic)]
+    return paths[0] if len(paths) == 1 else ""
 
 
 def scan_inputs(folder):
     """Scan subscription declarations without importing or executing module code."""
     explicit_inputs, explicit_modes = read_metadata(folder)
     inputs, modes = {}, {}
+    try:
+        configured_topics = json.loads((folder / "config/nodes.json").read_text(encoding="utf-8")).get("topics", {})
+    except (OSError, ValueError, AttributeError):
+        configured_topics = {}
+    if not isinstance(configured_topics, dict):
+        configured_topics = {}
     visited, inspected = 0, 0
     for root, dirs, names in os.walk(folder):
         dirs[:] = sorted(name for name in dirs if name not in SKIP and not name.startswith("."))
@@ -281,8 +293,18 @@ def scan_inputs(folder):
                     modes.update(parameters)
                 else:
                     data = re.sub(r"/\*.*?\*/|//[^\n]*", "", data, flags=re.DOTALL)
-                    found = {topic: kind.replace("::", "/") for kind, topic in CPP_INPUT.findall(data)
-                             if TOPIC.fullmatch(topic)}
+                    resolved = {}
+                    if '"nodes.json"' in data:
+                        for variable, key, default in CPP_NODE_TOPIC.findall(data):
+                            topic = configured_topics.get(key, default)
+                            if isinstance(topic, str) and TOPIC.fullmatch(topic):
+                                resolved.setdefault(variable, set()).add(topic)
+                    found = {}
+                    for kind, literal_topic, variable in CPP_INPUT.findall(data):
+                        candidates = resolved.get(variable, ())
+                        topic = literal_topic or (next(iter(candidates)) if len(candidates) == 1 else "")
+                        if TOPIC.fullmatch(topic):
+                            found[topic] = kind.replace("::", "/")
             except (OSError, SyntaxError, UnicodeError, ValueError, RecursionError):
                 continue
             for topic, kind in found.items():

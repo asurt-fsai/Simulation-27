@@ -764,19 +764,24 @@ def tool(profile, action, arguments, expected_session=None):
     if automatic:
         if expected_session is not None and (not data or data["state"] != expected_session):
             raise RuntimeError("The simulator changed. Open the tool again to use the current session.")
-        profile = data["profile"] if data else os.environ.get("ASURT_PROFILE", "wslg")
+        if "novnc" in PROFILES and os.environ.get("DISPLAY") in (":1", ":1.0"):
+            profile = "novnc"
+        else:
+            profile = data["profile"] if data else os.environ.get("ASURT_PROFILE", "wslg")
     display = data["display"] if data and data["profile"] == profile else profile_display(profile)
     if action in SESSION_REQUIRED_TOOLS:
         if not data or data["phase"] != "ready":
             raise RuntimeError("Start a simulator and wait until it is ready.")
         if data["profile"] != profile:
             raise RuntimeError(f"Use the {data['profile']} tool shortcut for the running simulator.")
-    if standalone:
+    if standalone and profile != "novnc":
         display = os.environ.get("DISPLAY", display)
     window_env = dict(os.environ, DISPLAY=display)
     if profile == "novnc":
         window_env.pop("WAYLAND_DISPLAY", None)
         window_env["QT_QPA_PLATFORM"] = "xcb"
+        if action == "manager" and os.environ.get("ASURT_PORTABLE"):
+            window_env.update(wake_novnc())
     if data and data["profile"] == profile:
         window_env.update(ASURT_CARLA_HOST=data["host"], ASURT_CARLA_PORT=str(data["port"]))
         if "course_origin" in data:

@@ -1,6 +1,7 @@
 """Tk UI contract: disclosure controls never change System Manager switches."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import tkinter as tk
@@ -68,8 +69,19 @@ class CollapsibleModuleTests(unittest.TestCase):
             menu.invoke(2)
             self.center.tool_buttons["Map Switcher"].invoke()
             self.assertEqual([call.args for call in launch.call_args_list], [("Planning",), ("Map Switcher",)])
-        self.assertEqual(set(self.center.tool_buttons), {"Quit CARLA", "Cancel Goal", "Map Switcher",
+        self.assertEqual(set(self.center.tool_buttons), {"Quit CARLA", "Release ROS brake", "Cancel Goal", "Map Switcher",
                                                         "ROS Bags", "Track Importer", "Weather Editor", "Trackdraw"})
+
+    def test_map_switcher_uses_novnc_desktop_without_an_active_simulator(self):
+        with patch.object(UI, "running_session", return_value=None), \
+             patch.object(UI, "LOG_ROOT", self.path.parent), \
+             patch.object(UI, "PROFILES", {"windows": "Native Windows", "novnc": "noVNC"}), \
+             patch.object(UI.subprocess, "Popen") as launch:
+            for display, profile in ((":1", "novnc"), (":1.0", "novnc"), (":0", "auto")):
+                with self.subTest(display=display), patch.dict(os.environ, DISPLAY=display):
+                    self.center.tool_processes.clear()
+                    self.center.launch_tool("Map Switcher")
+                    self.assertEqual(launch.call_args.args[0][-2:], [profile, "map-packs"])
 
     def test_group_disclosure_and_independent_switches(self):
         ui = self.center

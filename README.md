@@ -57,7 +57,7 @@ Starting with v0.1.26-flat, System Manager checks `asurt-fsai/Simulation-27` for
 
 Older installations can accept the transition update if their existing GitHub credentials still work. If System Manager offers no update, run the latest Simulation-27 installer once to switch the installation to public updates.
 
-In **System Manager → Module Settings → Update Channel**, choose **Release** or **Testing**. The manager checks the selected channel immediately and starts the installer when an update is available. Future checks use the selected channel. On Windows, the Testing installer also provisions the noVNC desktop used by the **FlatAsphalt noVNC** and **noVNC Viewer** shortcuts.
+In **System Manager → Module Settings → Update Channel**, choose **Release** or **Testing**. The manager checks the selected channel immediately and starts the installer when an update is available. Future checks use the selected channel. On Windows, installing with `-WithWslg` also provisions the noVNC Xfce desktop. Open **ASURT System Manager (noVNC)** inside that desktop to keep tools and the update terminal on Xfce. The Manager reopens there after an update.
 
 ## Edit team modules and tools
 

@@ -20,16 +20,18 @@ def main():
     panel = ttk.Frame(root, padding=16)
     panel.pack(fill="both", expand=True)
     active = running_session()
-    profile = tk.StringVar(value=PROFILES[active["profile"]] if active else
-                           PROFILES[os.environ.get("ASURT_PROFILE", "wslg")])
+    local_novnc = "novnc" in PROFILES and os.environ.get("DISPLAY") in (":1", ":1.0")
+    profiles = {"novnc": PROFILES["novnc"]} if local_novnc else PROFILES
+    initial_profile = "novnc" if local_novnc else (active["profile"] if active else os.environ.get("ASURT_PROFILE", "wslg"))
+    profile = tk.StringVar(value=profiles[initial_profile])
     map_name = tk.StringVar()
     status = tk.StringVar(value="")
     map_entries = {}
     process = None
 
     ttk.Label(panel, text="Simulator").grid(row=0, column=0, sticky="w")
-    profile_control = (ttk.Label(panel, textvariable=profile) if len(PROFILES) == 1 else
-                       ttk.Combobox(panel, textvariable=profile, values=list(PROFILES.values()),
+    profile_control = (ttk.Label(panel, textvariable=profile) if len(profiles) == 1 else
+                       ttk.Combobox(panel, textvariable=profile, values=list(profiles.values()),
                                     state="readonly", width=34))
     profile_control.grid(row=0, column=1, sticky="ew", pady=4)
     ttk.Label(panel, text="Map").grid(row=1, column=0, sticky="w")
@@ -78,10 +80,12 @@ def main():
     def load_map():
         nonlocal process
         current = running_session()
-        target = next(key for key, label in PROFILES.items() if label == profile.get())
+        target = next(key for key, label in profiles.items() if label == profile.get())
         key = map_entries[map_name.get()]
         if current and current["profile"] != target:
-            status.set(f"Select {PROFILES[current['profile']]} to switch the running simulator.")
+            other_profile = PROFILES[current["profile"]]
+            status.set(f"Stop the {other_profile} simulator before loading a map in {profiles[target]}."
+                       if local_novnc else f"Select {other_profile} to switch the running simulator.")
             return
         if current and current["phase"] != "ready":
             status.set("Wait for the current simulator to finish starting or shutting down.")
@@ -117,7 +121,7 @@ def main():
     load_button = ttk.Button(panel, text="Load Map", command=load_map)
     load_button.grid(row=2, column=1, sticky="ew", pady=8)
     ttk.Label(panel, textvariable=status, wraplength=405).grid(row=3, column=0, columnspan=2, sticky="w")
-    refresh(active["map_key"] if active else None)
+    refresh(active["map_key"] if active and active["profile"] in profiles else None)
     root.mainloop()
 
 
