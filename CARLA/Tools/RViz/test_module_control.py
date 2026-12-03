@@ -122,7 +122,8 @@ reference = create_subscription<nav_msgs::msg::Path>(path, 10, callback);
         plan, _, _ = mod.module_plan(entries, {"team_controller": True},
                                      automatic_planner=lambda _: "/planning/classical/path", relay_controller=True)
         selected = next(module for module in plan if module.name == "team_controller")
-        self.assertIn("/skidpad_2027/path:=/planning/classical/path", selected.command())
+        self.assertEqual(selected.planner_topic, "/planning/classical/path")
+        self.assertIn(f"/skidpad_2027/path:={mod.CONTROL_REFERENCE_TOPIC}", selected.command())
         self.assertEqual(module_inputs.planner_subscription(dict(inputs, **{"/other": module_inputs.PATH})), "")
 
     def test_imported_controller_uses_the_original_command_topic_for_remapping(self):
@@ -407,7 +408,7 @@ self.create_publisher(AckermannDriveStamped, '/ackr', 10)
         controller = next(module for module in plan if module.name == "future_controller")
         self.assertEqual(controller.command()[7], "/future/reference:=/planning/classical/path")
 
-    def test_runtime_remaps_stock_map_planners_and_relays_other_providers(self):
+    def test_managed_controller_keeps_its_command_when_planner_availability_changes(self):
         sources = {
             "team_controller": {"binary": "/tmp/team/controller", "label": "Team controller",
                                 "group": "Control", "topic": "", "drive_topic": "/team/drive",
@@ -415,27 +416,31 @@ self.create_publisher(AckermannDriveStamped, '/ackr', 10)
         }
         entries = mod.definitions(sources)
 
-        def plan(modules, topic):
+        def plan(modules, topic, *, relay=True):
             with mock.patch.object(mod, "autonomous_planner", return_value=""):
-                result, _, _ = mod.module_plan(
+                result, _, effective = mod.module_plan(
                     modules, {"team_controller": True}, automatic_planner=lambda _: topic,
-                    relay_controller=True)
+                    relay_controller=relay)
+            if relay:
+                self.assertTrue(effective["team_controller"])
             return next(module for module in result if module.name == "team_controller")
 
-        for topic in ("/planning/classical/path", "/planning/acceleration/path",
-                      "/planning/skidpad/path"):
+        waiting = plan(entries, "")
+        self.assertTrue(waiting.controller_relay)
+        command = waiting.command()
+        self.assertIn(f"/team/reference:={mod.CONTROL_REFERENCE_TOPIC}", command)
+        self.assertIn(f"/team/drive:={mod.CONTROL_COMMAND_TOPIC}", command)
+        for topic in ("/planning/classical/path", "", "/planning/acceleration/path",
+                      "/planning/skidpad/path", "/planning/deep_learning/path"):
             with self.subTest(topic=topic):
-                direct = plan(entries, topic)
-                self.assertFalse(direct.controller_relay)
-                self.assertIn(f"/team/reference:={topic}", direct.command())
-                self.assertIn("/team/drive:=/drive", direct.command())
+                entry = plan(entries, topic)
+                self.assertEqual(entry.planner_topic, topic)
+                self.assertEqual(entry.command(), command)
 
-        relayed = plan(entries, "/planning/deep_learning/path")
-        self.assertTrue(relayed.controller_relay)
-        self.assertIn(f"/team/reference:={mod.CONTROL_REFERENCE_TOPIC}", relayed.command())
-
-        override = mod.definitions(sources | {"planning_classical": {"binary": "/tmp/team/planner"}})
-        self.assertTrue(plan(override, "/planning/classical/path").controller_relay)
+        direct = plan(entries, "/planning/classical/path", relay=False)
+        self.assertFalse(direct.controller_relay)
+        self.assertIn("/team/reference:=/planning/classical/path", direct.command())
+        self.assertIn("/team/drive:=/drive", direct.command())
 
     def test_noise_settings_persist_independently_and_reject_invalid_values(self):
         with tempfile.TemporaryDirectory() as directory, \

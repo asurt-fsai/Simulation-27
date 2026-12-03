@@ -1,8 +1,8 @@
 # ASURT CARLA ROS 2 topic reference
 
-This reference covers Release `v0.1.70-flat` on Windows and Ubuntu, including
-the noVNC profile on Windows. A fresh
-install starts the CARLA bridge, ZED 2i, Velodyne LiDAR, LiDAR Cone Detection,
+This reference covers the public topics shipped in Release `v0.1.70-flat` and
+current routing on Windows and Ubuntu, including the Windows noVNC profile.
+A fresh install starts the CARLA bridge, ZED 2i, Velodyne LiDAR, LiDAR Cone Detection,
 and ZED Legacy Converter. SLAM, planning, and control modules start off.
 Saved module switches, local builds, and parameters can change the graph.
 [Shipped module defaults](CARLA/Tools/RViz/modules.conf)
@@ -208,11 +208,11 @@ source for Adaptive Pure Pursuit and passes paths to the controllers in
 `/status/simple_pure_pursuit` and `/status/adaptive_pure_pursuit`.
 [FS-System-26 adapter](CARLA/Modules/Control/Launch/fs26_control_pair.py)
 
-For a configured local controller, System Manager can remap directly to a
-supported bundled map-frame planner. When it uses the compatibility relay,
-the relay publishes `/asurt/control/reference_path` to the controller, and the
-controller sends commands back on `/asurt/control/controller_command` for the
-relay to forward to `/drive`. [Module routing](CARLA/Tools/RViz/module_control.py)
+For a configured local controller, System Manager uses a relay with stable
+topics as planner availability changes. The relay publishes
+`/asurt/control/reference_path` to the controller. The controller sends commands
+on `/asurt/control/controller_command`, and the relay forwards them to `/drive`
+while a valid path is available. [Module routing](CARLA/Tools/RViz/module_control.py)
 
 ### Proposed shared planner topic
 

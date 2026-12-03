@@ -30,8 +30,6 @@ AUTONOMOUS_CONTROLLERS = ("control_pure_pursuit_auto", "control_stanley_auto")
 DRIVE_CONTROLLERS = (*AUTONOMOUS_CONTROLLERS, "control_pure_pursuit", "control_stanley",
                      "control_fs26_simple", "control_fs26_adaptive")
 MANUAL_PLANNERS = {"planning_goal_pose", "planning_track_goal"}
-MAP_FRAME_PLANNERS = {"planning_classical", "planning_acceleration", "planning_skidpad",
-                      "planning_goal_pose"}
 PREVIEW_PATHS = {"/planning/deep_learning/raw_path"}
 CONTROL_REFERENCE_TOPIC = "/asurt/control/reference_path"
 CONTROL_COMMAND_TOPIC = "/asurt/control/controller_command"
@@ -434,16 +432,12 @@ def module_plan(entries=None, overrides=None, *, config=None, automatic_planner=
             waiting_for_planner = not planner
     if planner_input:
         selected = planner if planner in candidates else ""
-        # Stock map-frame planners can connect to the controller through ROS
-        # remaps alone. Keep the compatibility relay for other providers.
-        producers = [module for module in entries if selected and module.topic == selected]
-        direct = (len(producers) == 1 and not producers[0].local
-                  and producers[0].stock_id in MAP_FRAME_PLANNERS)
-        use_relay = relay_controller and not direct
+        # Automatic discovery can gain or lose a source during a run. Keep
+        # the controller's endpoints stable while the relay gates commands.
         entries = [replace(module, planner_input_topic=planner_input, planner_topic=selected,
-                           controller_relay=use_relay,
+                           controller_relay=relay_controller,
                            input_topics=tuple((source, target) for source, target in module.input_topics
-                                              if not use_relay or source != planner_input))
+                                              if not relay_controller or source != planner_input))
                    if module.name == controller else module for module in entries]
     cone_map = ids.get("slam_cone_map")
     if fake:
