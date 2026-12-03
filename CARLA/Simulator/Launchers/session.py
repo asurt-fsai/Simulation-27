@@ -386,11 +386,14 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
         from module_control import CONFIG, CONTROL_COMMAND_TOPIC, CONTROL_REFERENCE_TOPIC, module_plan
         from controller_relay import ControllerRelay
         from managed_modules import ManagedModules, PlannerActivity
+        from planner_path_buffer import PlannerPathBuffer, planner_routes
 
         planner_activity = PlannerActivity(domain)
         controller_relay = ControllerRelay(domain, CONTROL_REFERENCE_TOPIC, CONTROL_COMMAND_TOPIC)
+        path_buffer = PlannerPathBuffer(domain)
         locks.callback(planner_activity.close)
         locks.callback(controller_relay.close)
+        locks.callback(path_buffer.close)
         planner_error = None
 
         def select_automatic_planner(topics):
@@ -448,8 +451,12 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
         windows_probe_after = 0.0
         windows_runtime = ""
         shutting_down = False
+        buffered_planners = {}
 
         def start(name, args, *, environment=env):
+            if name in buffered_planners:
+                topic, source = buffered_planners[name]
+                args = [*args[:2], "--ros-args", "-r", f"{topic}:={source}", "--", *args[2:]]
             with (run_dir / f"{name}.log").open("ab") as output:
                 proc = subprocess.Popen(args, env=environment, stdout=output, stderr=subprocess.STDOUT,
                                         start_new_session=True)
@@ -675,6 +682,9 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
                                 automatic_planner=None if raw_topics else select_automatic_planner,
                                 controller_input=None if raw_topics else controller_planner_input,
                                 relay_controller=not raw_topics)
+                            buffered_planners = {} if raw_topics else planner_routes(latest_modules)
+                            path_buffer.configure({topic: source for name, (topic, source) in buffered_planners.items()
+                                                   if updated[name]})
                             managed.reconfigure(latest_modules)
                             module_names = {module.name for module in latest_modules}
                             enabled = updated

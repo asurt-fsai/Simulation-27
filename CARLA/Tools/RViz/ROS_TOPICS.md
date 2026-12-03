@@ -51,6 +51,12 @@ to `/asurt/control/reference_path` and `/asurt/control/controller_command` as
 planner availability changes. The relay forwards commands to `/drive` while a
 valid path is available.
 
+The managed Classical, Acceleration, and Skidpad planners keep their public
+path topics available to direct subscribers during short publishing gaps. The
+buffer republishes the last valid path with its original timestamp for up to
+one second. An explicit empty path clears it immediately. Competition raw mode
+exposes the planner output directly.
+
 | Topic | Publisher | Consumers or purpose |
 | --- | --- | --- |
 | `/clock` | CARLA telemetry bridge | Simulation time for ASURT modules, RViz and bag recording. ZED and Velodyne subscribe directly. |

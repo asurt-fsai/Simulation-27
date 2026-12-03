@@ -212,7 +212,11 @@ For a configured local controller, System Manager uses a relay with stable
 topics as planner availability changes. The relay publishes
 `/asurt/control/reference_path` to the controller. The controller sends commands
 on `/asurt/control/controller_command`, and the relay forwards them to `/drive`
-while a valid path is available. [Module routing](CARLA/Tools/RViz/module_control.py)
+while a valid path is available. The managed Classical, Acceleration, and
+Skidpad planners also buffer their public path topics for direct subscribers.
+Brief publishing gaps reuse the last valid path for up to one second with its
+original timestamp. An explicit empty path clears the buffer immediately.
+[Module routing](CARLA/Tools/RViz/module_control.py) · [Planner path buffer](CARLA/Simulator/Launchers/planner_path_buffer.py)
 
 ### Proposed shared planner topic
 

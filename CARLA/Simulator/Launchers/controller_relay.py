@@ -104,6 +104,9 @@ class ControllerRelay:
                        for waypoint in path.poses):
                 self.valid_until = 0.
                 return
+            stamp = self.time_type.from_msg(path.header.stamp).nanoseconds
+            if stamp and stamp == self.path_stamp:
+                return
             path.header.frame_id = "map"
             for waypoint in path.poses:
                 waypoint.header = path.header
@@ -111,7 +114,7 @@ class ControllerRelay:
             if self.ready_after is None:
                 self.ready_after = now + self.CONTROLLER_SETTLE
             self.path_output.publish(path)
-            self.path_stamp = self.time_type.from_msg(path.header.stamp).nanoseconds
+            self.path_stamp = stamp
             self.valid_until = now + self.PATH_TIMEOUT
 
     def forward_command(self, command):

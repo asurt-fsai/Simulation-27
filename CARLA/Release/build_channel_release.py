@@ -175,7 +175,7 @@ def main():
     manifest["stack_patch"] = builder.item(patch)
     launch = "Simulation/CARLA/Launchers"
     manifest["stack_patch"]["startup_files"] = startup_checks(
-        patch, ("bin/asurt", f"{launch}/session.py", f"{launch}/world_selection.py",
+        patch, ("bin/asurt", f"{launch}/session.py", f"{launch}/planner_path_buffer.py", f"{launch}/world_selection.py",
                 f"{launch}/map_packs.py", f"{launch}/ros-parity-env.sh", f"{launch}/release_update.py",
                 f"{launch}/weather_grip.py", f"{launch}/road_weather.py", f"{launch}/windows_interop.py",
                 f"{launch}/windows-server.ps1", f"{launch}/windows-directx.ps1", f"{launch}/process_ownership.py",
