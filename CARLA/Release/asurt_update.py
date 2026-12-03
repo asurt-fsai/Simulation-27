@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -1082,6 +1083,116 @@ def standalone_shortcuts(launcher):
             pass
 
 
+def novnc_shortcuts(root):
+    home = Path.home()
+    desktop = home / "Desktop"
+    try:
+        configured = Path(subprocess.check_output(["xdg-user-dir", "DESKTOP"], text=True, timeout=5).strip())
+        if configured.is_absolute() and configured != home:
+            desktop = configured
+    except (OSError, subprocess.SubprocessError):
+        pass
+    desktop.mkdir(parents=True, exist_ok=True)
+    launcher = str(root / "current/bin/asurt").replace("%", "%%")
+    launcher = re.sub(r'(["`$\\])', r'\\\1', launcher).replace("\\", "\\\\")
+    for filename, title, action, icon in (
+        ("asurt-novnc-manager.desktop", "ASURT System Manager (noVNC)", "manager-novnc", "manager"),
+        ("asurt-flatasphalt-novnc.desktop", "ASURT FlatAsphalt (noVNC)", "open-map-novnc --map flat-asphalt", "novnc"),
+        ("asurt-stop-novnc.desktop", "Stop ASURT CARLA (noVNC)", "stop-novnc", "stop"),
+    ):
+        path = desktop / filename
+        path.write_text(f'[Desktop Entry]\nType=Application\nName={title}\nExec="{launcher}" {action}\n'
+                        f"Icon={root}/current/{ICON_ROOT}/{icon}.png\nTerminal=false\n", encoding="utf-8")
+        path.chmod(0o755)
+
+
+def migrate_legacy_mpc(root, installation):
+    config = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "asurt"
+    settings = config / "module-sources.json"
+    if not settings.is_file():
+        return
+    try:
+        sources = read_json(str(settings))
+    except (OSError, ValueError):
+        return
+    if not isinstance(sources, dict):
+        return
+    changed = False
+    for entry in sources.values():
+        if (not isinstance(entry, dict) or entry.get("drive_topic") != "/drive"
+                or not isinstance(entry.get("binary"), str) or entry.get("setup")):
+            continue
+        wrapper = Path(entry["binary"])
+        if not wrapper.is_absolute() or wrapper.parts[-3:] != ("Control", "Launch", "run_mpc.sh"):
+            continue
+        overlay = wrapper.parent.parent / "Workspace/mpc_integration/install"
+        package = overlay / "mpc_controller"
+        executable = package / "lib/mpc_controller/mpc_controller_node"
+        nodes = package / "share/mpc_controller/config/nodes.json"
+        solver = wrapper.parent.parent / ("Modules/MPC/ASU-Racing-Team-Formula-AI-Control/"
+                                          "src/mpc_controller/src/setup_solver_env.sh")
+        if not all(path.is_file() for path in (wrapper, executable, nodes, solver, overlay / "setup.bash")):
+            continue
+        arguments = entry.get("arguments", [])
+        if not isinstance(arguments, list) or any(arg not in ("output_enabled:=true", "output_enabled:=false",
+                                                               "csv_enabled:=true", "csv_enabled:=false")
+                                                for arg in arguments):
+            continue
+        try:
+            configured = read_json(str(nodes))
+            reference = configured["topics"]["reference_path"]
+            name = configured.get("node_names", {}).get("mpc_controller", "")
+        except (OSError, AttributeError, KeyError, TypeError, ValueError):
+            continue
+        if not isinstance(reference, str) or not re.fullmatch(r"/[A-Za-z0-9_/]+", reference):
+            continue
+        setup = root / "workspace/Modules/Local/MPC/carla_setup.bash"
+        content = f"#!/usr/bin/env bash\nsource {shlex.quote(str(solver))}\nsource {shlex.quote(str(overlay / 'setup.bash'))}\n"
+        if setup.is_file() and setup.read_text() != content:
+            continue
+        setup.parent.mkdir(parents=True, exist_ok=True)
+        setup.write_text(content, encoding="utf-8")
+        params = {"csv_enabled": "false", "use_sim_time": "true"}
+        params.update(arg.split(":=", 1) for arg in arguments)
+        options = [item for key, value in params.items() for item in ("-p", f"{key}:={value}")]
+        if isinstance(name, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            options.extend(("-r", f"__node:={name}"))
+        old_input = entry.get("planner_input_topic", "")
+        input_settings = entry.get("input_settings")
+        remaps = input_settings.get("topics", {}) if isinstance(input_settings, dict) else {}
+        if (isinstance(remaps, dict) and isinstance(old_input, str) and old_input
+                and old_input != reference and old_input in remaps and reference not in remaps):
+            remaps[reference] = remaps.pop(old_input)
+        entry.update(binary=str(executable), setup=str(setup), planner_input_topic="",
+                     detected_planner_input=reference,
+                     arguments=["--ros-args", *options],
+                     revision=time.time_ns())
+        changed = True
+    if not changed:
+        return
+    # An older local acceleration entry can be left unregistered after switching builds.
+    registry = installation / "tools/RViz/modules.conf"
+    acceleration = sources.get("control_acceleration", {})
+    switches = config / "modules.json"
+    try:
+        disabled = read_json(str(switches)).get("enabled", {}).get("control_acceleration") is False
+    except (OSError, ValueError, AttributeError):
+        disabled = False
+    if (isinstance(acceleration, dict) and acceleration and not acceleration.get("binary")
+            and disabled and registry.is_file()
+            and not any(line.startswith("control_acceleration|") for line in registry.read_text().splitlines())
+            and not any("control_acceleration" in str(entry.get("dependencies", "")).split(",")
+                        for entry in sources.values() if isinstance(entry, dict))):
+        del sources["control_acceleration"]
+    backup = settings.with_name(f"module-sources.before-mpc-{time.time_ns()}.json")
+    shutil.copy2(settings, backup)
+    temporary = settings.with_suffix(".mpc-next")
+    temporary.write_text(json.dumps(sources, indent=2) + "\n", encoding="utf-8")
+    temporary.chmod(settings.stat().st_mode & 0o777)
+    temporary.replace(settings)
+    print(f"Updated the legacy MPC registration. Backed up the previous settings to {backup}.")
+
+
 def linux_shortcuts(root):
     applications = Path.home() / ".local/share/applications"
     desktop = Path(subprocess.check_output(["xdg-user-dir", "DESKTOP"], text=True).strip())
@@ -1253,6 +1364,7 @@ def main():
             cuda_link.unlink(missing_ok=True)
         print("Updating the editable workspace…", flush=True)
         seed_workspace(root, stack, installation)
+        migrate_legacy_mpc(root, installation)
         current = root / "current"
         previous = current.resolve() if current.is_symlink() else None
         activate(installation, current)
@@ -1272,6 +1384,8 @@ def main():
         prune_old_release_stacks(root, installation, previous, assets=stack_assets)
         if args.platform == "linux" and not args.no_shortcuts:
             linux_shortcuts(root)
+        elif args.platform == "windows" and wsl_runtime and not args.fixture:
+            novnc_shortcuts(root)
     print(f"ASURT is ready at {root}.")
     print(f"Open ASURT Workspace: {root / 'workspace'}")
     print("  Modules/   ROS packages, parameters, and launch scripts")

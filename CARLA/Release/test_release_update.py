@@ -468,6 +468,57 @@ class ReleaseUpdateTest(unittest.TestCase):
             self.assertEqual(update.main(), 1)
         installer.assert_not_called()
 
+    def test_novnc_uses_xfce_terminal_and_reopens_novnc_manager(self):
+        launcher = self.root / "bin/Install-ASURT.ps1"
+        launcher.parent.mkdir()
+        launcher.touch()
+        env = {"DISPLAY": ":1.0", "ASURT_ROOT": str(self.root), "ASURT_STATE_ROOT": str(self.state)}
+        with patch.dict(os.environ, env), patch.object(update, "linux_terminal") as terminal, \
+             patch.object(update, "windows_terminal") as windows:
+            update.launch_terminal(self.root, "windows", "testing")
+            terminal.assert_called_once()
+            self.assertIn("--novnc-manager", terminal.call_args.args[0])
+            self.assertTrue(terminal.call_args.kwargs["novnc"])
+            windows.assert_not_called()
+        with patch.dict(os.environ, env), patch.dict(sys.modules, {"session": SimpleNamespace(stop_for_update=lambda: None)}), \
+             patch.object(sys, "argv", ["release_update.py", "--reopen-manager", "--novnc-manager"]), \
+             patch.object(update, "receipt", return_value={"platform": "windows"}), \
+             patch.object(update, "installer_command", return_value=["windows-installer"]), \
+             patch.object(update.subprocess, "call", return_value=0), \
+             patch.object(update.subprocess, "Popen") as reopen:
+            self.assertEqual(update.main(), 0)
+            self.assertEqual(reopen.call_args.args[0][-1], "manager-novnc")
+
+    def test_legacy_mpc_migration_uses_installed_reference_topic_and_ros_node_arguments(self):
+        control = self.root / "legacy/Control"
+        wrapper = control / "Launch/run_mpc.sh"
+        overlay = control / "Workspace/mpc_integration/install"
+        package = overlay / "mpc_controller"
+        executable = package / "lib/mpc_controller/mpc_controller_node"
+        nodes = package / "share/mpc_controller/config/nodes.json"
+        solver = control / "Modules/MPC/ASU-Racing-Team-Formula-AI-Control/src/mpc_controller/src/setup_solver_env.sh"
+        for file in (wrapper, executable, nodes, solver, overlay / "setup.bash"):
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.touch()
+        nodes.write_text('{"topics":{"reference_path":"/skidpad_2027/path"}}')
+        xdg = self.root / "xdg"
+        config = xdg / "asurt/module-sources.json"
+        config.parent.mkdir(parents=True)
+        original = {"control_mpc": {"binary": str(wrapper), "setup": "", "drive_topic": "/drive",
+                                     "planner_input_topic": "/planning/classical/path", "arguments": ["output_enabled:=true"]}}
+        config.write_text(json.dumps(original))
+        with patch.dict(os.environ, XDG_CONFIG_HOME=str(xdg)):
+            asurt_update.migrate_legacy_mpc(self.root, self.root / "installed")
+            asurt_update.migrate_legacy_mpc(self.root, self.root / "installed")
+        repaired = json.loads(config.read_text())["control_mpc"]
+        self.assertEqual(repaired["binary"], str(executable))
+        self.assertEqual(repaired["detected_planner_input"], "/skidpad_2027/path")
+        self.assertEqual(repaired["planner_input_topic"], "")
+        self.assertIn("output_enabled:=true", repaired["arguments"])
+        backups = list(config.parent.glob("module-sources.before-mpc-*.json"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(json.loads(backups[0].read_text()), original)
+
     def test_update_reopens_the_current_manager_after_success(self):
         active = self.root / "installations/old"
         env = {"ASURT_ROOT": str(active), "ASURT_STATE_ROOT": str(self.state)}

@@ -49,8 +49,8 @@ def desktop(log_root):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if desktop_ready(env) and port_ready(VNC_PORT) and viewer_ready():
             return {"DISPLAY": DISPLAY, "QT_QPA_PLATFORM": "xcb"}
-        if not all(shutil.which(name) for name in ("Xtigervnc", "websockify", "xdpyinfo", "openbox")):
-            raise RuntimeError("noVNC desktop support is missing. Run the Windows installer with -Branch testing.")
+        if not all(shutil.which(name) for name in ("Xtigervnc", "websockify", "xdpyinfo", "dbus-run-session", "startxfce4")):
+            raise RuntimeError("noVNC desktop support is missing. Run the Windows installer with -WithWslg.")
         if not Path("/usr/share/novnc/vnc.html").is_file():
             raise RuntimeError("The noVNC viewer files are missing.")
         children = []
@@ -76,7 +76,9 @@ def desktop(log_root):
                 start(["Xtigervnc", DISPLAY, "-localhost", "yes", "-SecurityTypes", "None",
                        "-rfbport", str(VNC_PORT), "-nolisten", "tcp", "-geometry", "1600x900", "-depth", "24"])
                 wait(lambda: desktop_ready(env) and port_ready(VNC_PORT))
-                start(["openbox"])
+                for key in ("DBUS_SESSION_BUS_ADDRESS", "SESSION_MANAGER", "WAYLAND_DISPLAY", "XAUTHORITY"):
+                    env.pop(key, None)
+                start(["dbus-run-session", "--", "startxfce4"])
             elif not port_ready(VNC_PORT):
                 raise RuntimeError("Display :1 is running without a VNC endpoint.")
             if not viewer_ready():

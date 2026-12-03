@@ -100,6 +100,53 @@ node->create_subscription<nav_msgs::msg::Path>("/tracking_path", 10, cb);
                                  "/tracking_path": "nav_msgs/msg/Path", "/extra": "sensor_msgs/msg/Image"})
         self.assertEqual(modes["cone_source"]["choices"], {"front": "Front", "rear": "Rear"})
 
+    def test_detected_mpc_subscription_resolves_native_topic_before_remapping(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory)
+            (package / "config").mkdir()
+            (package / "config/nodes.json").write_text('{"topics":{"reference_path":"/skidpad_2027/path"}}')
+            (package / "mpc.cpp").write_text('''
+const auto config = loadJson("nodes.json");
+const auto topics = config.value("topics", json{});
+const auto path = topics.value("reference_path", "/path");
+reference = create_subscription<nav_msgs::msg::Path>(path, 10, callback);
+''')
+            inputs, _ = module_inputs.scan_inputs(package)
+        self.assertEqual(inputs, {"/skidpad_2027/path": module_inputs.PATH})
+        detected = module_inputs.planner_subscription(inputs)
+        controller = {"binary": "/tmp/mpc", "label": "MPC", "group": "Control", "topic": "/mpc/status",
+                      "drive_topic": "/drive", "detected_planner_input": detected}
+        entries = mod.definitions({"team_controller": controller})
+        driver = next(module for module in entries if module.name == "team_controller")
+        self.assertEqual(driver.planner_input_topic, "/skidpad_2027/path")
+        plan, _, _ = mod.module_plan(entries, {"team_controller": True},
+                                     automatic_planner=lambda _: "/planning/classical/path", relay_controller=True)
+        selected = next(module for module in plan if module.name == "team_controller")
+        self.assertIn("/skidpad_2027/path:=/planning/classical/path", selected.command())
+        self.assertEqual(module_inputs.planner_subscription(dict(inputs, **{"/other": module_inputs.PATH})), "")
+
+    def test_imported_controller_uses_the_original_command_topic_for_remapping(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            executable = root / "lib/example/example_node"
+            executable.parent.mkdir(parents=True)
+            executable.touch()
+            package = root / "share/example"
+            package.mkdir(parents=True)
+            (package / "package.xml").touch()
+            (package / "controller.py").write_text("""
+from ackermann_msgs.msg import AckermannDriveStamped
+from nav_msgs.msg import Path
+self.create_subscription(Path, '/input_path', self.receive, 10)
+self.create_publisher(AckermannDriveStamped, '/ackr', 10)
+""")
+            self.assertEqual(module_inputs.executable_package(executable), package)
+            inputs, _, outputs = module_inputs.scan_topics(package)
+        self.assertEqual(module_inputs.planner_subscription(inputs), "/input_path")
+        self.assertEqual(module_inputs.output_defaults(outputs), ("/drive", "/ackr"))
+        ambiguous = dict(outputs, **{"/command_preview": outputs["/ackr"]})
+        self.assertEqual(module_inputs.output_defaults(ambiguous), ("", ""))
+
     def test_switching_to_a_local_build_keeps_saved_input_settings(self):
         settings = {"modes": {"input_source": "perception"}, "topics": {"/odom": "/test/odometry"}}
         with tempfile.TemporaryDirectory() as directory, mock.patch.multiple(

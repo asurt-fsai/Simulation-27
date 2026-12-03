@@ -210,6 +210,11 @@ def definitions(sources=None, *, validate=False):
         if not isinstance(planner_input, str):
             raise ValueError("The planner input must be a ROS topic.")
         planner_input = planner_input.strip()
+        if not planner_input and override and (drive_topic or (base and base.drives_vehicle)):
+            detected = settings.get("detected_planner_input", "")
+            if (isinstance(detected, str) and module_inputs.TOPIC.fullmatch(detected)
+                    and detected not in ("/drive", drive_topic)):
+                planner_input = detected
         if planner_input and (not override or not (drive_topic or (base and base.drives_vehicle))
                               or planner_input in ("/drive", drive_topic)
                               or not re.fullmatch(r"/[a-zA-Z0-9_/]+", planner_input)):

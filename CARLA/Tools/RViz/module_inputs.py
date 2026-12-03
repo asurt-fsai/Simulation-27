@@ -30,7 +30,7 @@ MODE = "std_msgs/msg/Bool"
 CLOUD = "sensor_msgs/msg/PointCloud2"
 GOAL = "geometry_msgs/msg/PoseStamped"
 BUILTIN_PUBLISHERS = {
-    "/clock": CLOCK, "/odom": ODOMETRY, "/zed/zed_node/odom": ODOMETRY,
+    "/clock": CLOCK, "/odom": ODOMETRY, "/zed/zed_node/odom": ODOMETRY, "/zed/zed_node/pose": GOAL,
     "/slam/lidar/odom": ODOMETRY, "/slam/lidar/normalized_odom": ODOMETRY,
     "/sim/feedback/autonomous_mode": MODE, "/goal_pose": GOAL,
     "/velodyne_points": CLOUD, "/filtered_points": CLOUD,
@@ -56,7 +56,8 @@ BUILTIN_TOPICS.update({
     "lidar_cones": {"/velodyne_points": CLOUD},
     "slam_lidar": {"/velodyne_points": CLOUD},
     "slam_camera": {"/perception_landmarks": LANDMARKS, "/odom": ODOMETRY, "/slam/camera/map_id": "std_msgs/msg/String"},
-    "slam_cone_map": {"/perception_landmarks": LANDMARKS, "/zed/zed_node/path_map": PATH},
+    "slam_cone_map": {"/perception_landmarks": LANDMARKS, "/odom": ODOMETRY, "/zed/zed_node/path_map": PATH,
+                      "/zed/zed_node/pose/status": "zed_msgs/msg/PosTrackStatus"},
     "slam_fusion": {"/perception_landmarks": LANDMARKS, "/lidar/cones": LANDMARKS, "/odom": ODOMETRY,
                     "/slam/lidar/normalized_odom": ODOMETRY},
     "slam_trajectory": {"/odom": ODOMETRY},
@@ -165,7 +166,7 @@ def literal(node):
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
 
 
-def python_inputs(source):
+def python_topics(source):
     tree = ast.parse(source)
     bindings, defaults, types = {}, {}, {}
     for node in ast.walk(tree):
@@ -217,7 +218,7 @@ def python_inputs(source):
         return parameter_name(nodes[0], depth + 1) if len(nodes) == 1 else ""
 
     inputs = {}
-    outputs = set()
+    outputs = {}
     modes = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.If) and isinstance(node.test, ast.Compare) and len(node.test.ops) == 1:
@@ -244,21 +245,54 @@ def python_inputs(source):
             continue
         value = topic(address)
         if TOPIC.fullmatch(value):
-            if function.endswith(".create_publisher"):
-                outputs.add(value)
-            else:
-                inputs[value] = types.get(symbol(kind), symbol(kind))
-    return {name: kind for name, kind in inputs.items() if name not in outputs}, modes
+            found = outputs if function.endswith(".create_publisher") else inputs
+            found[value] = types.get(symbol(kind), symbol(kind))
+    return inputs, modes, outputs
 
 
-CPP_INPUT = re.compile(r'create_subscription\s*<\s*([\w:]+)\s*>\s*\(\s*"(/[^"\s]+)"')
+CPP_TOPIC = re.compile(r'create_(subscription|publisher)\s*<\s*([\w:]+)\s*>\s*\(\s*(?:"(/[^"\s]+)"|(\w+))\s*,')
+CPP_NODE_TOPIC = re.compile(r'\b(\w+)\s*=\s*topics\.value\(\s*"(\w+)"\s*,\s*"(/[^"\s]+)"\s*\)')
 SKIP = {"build", "install", "log", "test", "tests", "examples", "third_party", "vendor", "__pycache__"}
 
 
-def scan_inputs(folder):
-    """Scan subscription declarations without importing or executing module code."""
+def planner_subscription(inputs):
+    paths = [topic for topic, kind in inputs.items() if kind == PATH and TOPIC.fullmatch(topic)]
+    return paths[0] if len(paths) == 1 else ""
+
+
+def output_defaults(outputs):
+    """Use only unambiguous outputs. The drive topic is the node's original name."""
+    commands = [name for name, kind in outputs.items() if kind == "ackermann_msgs/msg/AckermannDriveStamped"]
+    drive = commands[0] if len(commands) == 1 else ""
+    primary = next(iter(outputs)) if len(outputs) == 1 else ""
+    return ("/drive" if primary and primary == drive else primary), drive
+
+
+def executable_package(binary):
+    executable = Path(binary).expanduser()
+    for candidate in (executable, executable.resolve()):
+        for directory in candidate.parents[:7]:
+            for package in (directory, directory / "share" / candidate.parent.name):
+                if (package / "package.xml").is_file():
+                    return package
+    return None
+
+
+def executable_setup(binary):
+    return next((parent / "local_setup.bash" for parent in Path(binary).expanduser().parents
+                 if (parent / "local_setup.bash").is_file()), None)
+
+
+def scan_topics(folder):
+    """Scan topic declarations without importing or executing module code."""
     explicit_inputs, explicit_modes = read_metadata(folder)
-    inputs, modes = {}, {}
+    inputs, modes, outputs = {}, {}, {}
+    try:
+        configured_topics = json.loads((folder / "config/nodes.json").read_text(encoding="utf-8")).get("topics", {})
+    except (OSError, ValueError, AttributeError):
+        configured_topics = {}
+    if not isinstance(configured_topics, dict):
+        configured_topics = {}
     visited, inspected = 0, 0
     for root, dirs, names in os.walk(folder):
         dirs[:] = sorted(name for name in dirs if name not in SKIP and not name.startswith("."))
@@ -270,28 +304,51 @@ def scan_inputs(folder):
                 continue
             inspected += 1
             if inspected > 200:
-                return dict(inputs, **explicit_inputs), dict(modes, **explicit_modes)
+                break
             path = Path(root) / name
             try:
                 if path.is_symlink() or path.stat().st_size > 256_000:
                     continue
                 data = path.read_text(encoding="utf-8")
                 if path.suffix == ".py":
-                    found, parameters = python_inputs(data)
+                    found, parameters, published = python_topics(data)
                     modes.update(parameters)
                 else:
                     data = re.sub(r"/\*.*?\*/|//[^\n]*", "", data, flags=re.DOTALL)
-                    found = {topic: kind.replace("::", "/") for kind, topic in CPP_INPUT.findall(data)
-                             if TOPIC.fullmatch(topic)}
+                    resolved = {}
+                    if '"nodes.json"' in data:
+                        for variable, key, default in CPP_NODE_TOPIC.findall(data):
+                            topic = configured_topics.get(key, default)
+                            if isinstance(topic, str) and TOPIC.fullmatch(topic):
+                                resolved.setdefault(variable, set()).add(topic)
+                    found, published = {}, {}
+                    for operation, kind, literal_topic, variable in CPP_TOPIC.findall(data):
+                        candidates = resolved.get(variable, ())
+                        topic = literal_topic or (next(iter(candidates)) if len(candidates) == 1 else "")
+                        if TOPIC.fullmatch(topic):
+                            topics = published if operation == "publisher" else found
+                            topics[topic] = kind.replace("::", "/")
             except (OSError, SyntaxError, UnicodeError, ValueError, RecursionError):
                 continue
             for topic, kind in found.items():
                 if topic not in GRAPH_INTERNALS:
                     inputs.setdefault(topic, kind)
-    return dict(inputs, **explicit_inputs), dict(modes, **explicit_modes)
+            for topic, kind in published.items():
+                if topic not in GRAPH_INTERNALS:
+                    outputs.setdefault(topic, set()).add(kind)
+        if inspected > 200:
+            break
+    return ({**{name: kind for name, kind in inputs.items() if name not in outputs}, **explicit_inputs},
+            dict(modes, **explicit_modes),
+            {name: next(iter(kinds)) for name, kinds in outputs.items() if len(kinds) == 1})
 
 
-def live_inputs(output, drive, domain):
+def scan_inputs(folder):
+    inputs, modes, _ = scan_topics(folder)
+    return inputs, modes
+
+
+def live_inputs(output, drive, domain, *, routed_drive=""):
     """Read the graph only when one node owns a registered module output."""
     from rclpy.context import Context
     from rclpy.node import Node, NodeNameNonExistentError
@@ -305,7 +362,7 @@ def live_inputs(output, drive, domain):
         subscriptions = {}
         while True:
             owners = set()
-            for topic in dict.fromkeys(filter(None, (output, drive))):
+            for topic in dict.fromkeys(filter(None, (output, routed_drive, drive))):
                 owners = {(item.node_name, item.node_namespace) for item in node.get_publishers_info_by_topic(topic)
                           if item.node_name not in ("", "asurt_controller_relay") and item.node_namespace.startswith("/")}
                 if owners:

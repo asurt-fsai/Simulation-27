@@ -1,0 +1,56 @@
+"""Verify UI profile and ROS-domain routing without starting CARLA."""
+
+import fcntl
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Simulator/Launchers"))
+with patch.dict(sys.modules, {"carla": SimpleNamespace(), "yaml": SimpleNamespace()}):
+    import session
+
+
+class ToolProfileTest(unittest.TestCase):
+    def test_rviz_uses_the_simulators_ros_domain(self):
+        active = {"profile": "novnc", "phase": "ready", "display": ":1", "host": "127.0.0.1",
+                  "port": 2000, "state": "/tmp/fixture/state.json", "ros_domain_id": 173}
+        with TemporaryDirectory() as directory, \
+             patch.dict(os.environ, DISPLAY=":1", ROS_DOMAIN_ID="46", ASURT_ROS_DOMAIN_ID="46"), \
+             patch.object(session, "LOG_ROOT", Path(directory)), \
+             patch.object(session, "running_session", return_value=active), \
+             patch.object(session, "tool_path", side_effect=lambda action, path: path), \
+             patch.object(session, "run_session_tool") as run:
+            session.tool("novnc", "rviz", [])
+        env = run.call_args.args[1]
+        self.assertEqual(env["ROS_DOMAIN_ID"], "173")
+        self.assertEqual(env["ASURT_ROS_DOMAIN_ID"], "173")
+
+    def test_novnc_manager_opens_beside_a_locked_windows_manager(self):
+        with TemporaryDirectory() as directory, \
+             patch.object(session, "LOG_ROOT", Path(directory)), \
+             patch.object(session, "running_session", return_value=None), \
+             patch.object(session, "tool_path", side_effect=lambda action, path: path), \
+             patch.object(session, "wake_novnc", return_value={"DISPLAY": ":1"}), \
+             patch.object(session, "run_session_tool") as run:
+            tools = Path(directory) / "tools"
+            tools.mkdir()
+            with (tools / "manager-windows.lock").open("a") as native_manager, \
+                 (tools / "manager.lock").open("a") as old_manager:
+                for lock in (native_manager, old_manager):
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                session.tool("novnc", "manager", [])
+            run.assert_called_once()
+            self.assertTrue((tools / "manager-novnc.lock").is_file())
+
+    def test_reopening_active_map_does_not_start_a_duplicate_supervisor(self):
+        active = {"map_key": "flat-asphalt", "profile": "novnc", "phase": "ready", "state": "/tmp/fixture/state.json"}
+        with patch.object(sys, "argv", ["session.py", "novnc", "open-map", "--map", "flat-asphalt"]), \
+             patch.object(session, "running_session", return_value=active), \
+             patch.object(session, "supervisor") as supervisor:
+            session.main()
+        supervisor.assert_not_called()

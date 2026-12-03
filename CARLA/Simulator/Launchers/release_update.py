@@ -237,28 +237,35 @@ def windows_terminal(command):
     return [powershell_exe(), "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
 
 
-def linux_terminals():
+def linux_terminals(*, prefer_xfce=False):
     seen = set()
-    for name, options, shell_command in (
+    choices = (
         ("gnome-terminal", ("--wait", "--window", "--title=ASURT Update", "--"), False),
         ("xterm", ("-T", "ASURT Update", "-e"), False),
         ("konsole", ("-e",), False),
         ("xfce4-terminal", ("--disable-server", "--title=ASURT Update", "--command"), True),
         ("mate-terminal", ("--disable-factory", "--title=ASURT Update", "--command"), True),
         ("x-terminal-emulator", ("-e",), False),
-    ):
+    )
+    if prefer_xfce:
+        choices = sorted(choices, key=lambda option: option[0] != "xfce4-terminal")
+    for name, options, shell_command in choices:
         binary = shutil.which(name)
         if binary and (resolved := os.path.realpath(binary)) not in seen:
             seen.add(resolved)
             yield [binary, *options], shell_command
 
 
-def linux_terminal(command, state):
-    terminals = list(linux_terminals())
+def linux_terminal(command, state, *, novnc=False):
+    terminals = list(linux_terminals(prefer_xfce=novnc))
     if not terminals:
         raise RuntimeError("No desktop terminal is available to run the ASURT installer.")
 
     env = dict(os.environ)
+    if novnc:
+        env.update(DISPLAY=":1", QT_QPA_PLATFORM="xcb")
+        env.pop("WAYLAND_DISPLAY", None)
+        env.pop("XAUTHORITY", None)
     for variable in ("LD_LIBRARY_PATH", "GI_TYPELIB_PATH", "PYTHONHOME", "PYTHONPATH", "GIO_EXTRA_MODULES"):
         env.pop(variable, None)
     log = state / "log/carla/tools/installer-terminal.log"
@@ -305,7 +312,11 @@ def launch_terminal(root, platform, branch=None, *, add_wslg=False):
     if not (root / "bin" / installer).is_file():
         raise RuntimeError(f"The bundled {installer} is missing.")
     command = updater_command(root, branch, add_wslg=add_wslg)
-    if platform == "windows":
+    novnc = platform == "windows" and os.environ.get("DISPLAY") in (":1", ":1.0")
+    if novnc:
+        command.append("--novnc-manager")
+        linux_terminal(command, Path(os.environ["ASURT_STATE_ROOT"]), novnc=True)
+    elif platform == "windows":
         subprocess.run(windows_terminal(command), stdin=subprocess.DEVNULL, capture_output=True,
                        check=True, timeout=10)
     else:
@@ -507,6 +518,7 @@ def main():
     parser.add_argument("--channel", choices=CHANNELS)
     parser.add_argument("--add-wslg", action="store_true")
     parser.add_argument("--reopen-manager", action="store_true")
+    parser.add_argument("--novnc-manager", action="store_true")
     parser.add_argument("--terminal-token", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     state = Path(os.environ["ASURT_STATE_ROOT"])
@@ -537,7 +549,8 @@ def main():
             env = dict(os.environ)
             env.pop("ASURT_ROOT", None)
             try:
-                subprocess.Popen(["/bin/bash", launcher, "manager"], env=env,
+                action = "manager-novnc" if args.novnc_manager else "manager"
+                subprocess.Popen(["/bin/bash", launcher, action], env=env,
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL, start_new_session=True)
             except OSError as error:
