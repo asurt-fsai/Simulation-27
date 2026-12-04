@@ -17,9 +17,15 @@ to the module scripts registered in `tools/RViz/modules.conf`. The stereo
 observer, legacy ROS converter, LiDAR observer, and LiDAR processing each have
 their own `run_*.sh` entry point in `Workspace/autonomy_integration`.
 
-Camera settings live in the ZED adapter's `config/zed2i.yaml`. An empty
-`yolo_model_path` selects the bundled FSOCO model. For a different model, set
-an absolute path in that YAML or set `ASURT_YOLO_MODEL_PATH` before launching.
+Camera settings live in the ZED adapter's `config/zed2i.yaml`. The launcher uses
+the bundled FSOCO model by default. Choose a model in **System Manager → Module
+Settings → ZED 2i Stereo Camera → Detection model**, or set
+`ASURT_YOLO_MODEL_PATH` before launching from a shell. A model selected in
+System Manager takes precedence for the managed ZED. The detector expects a
+YOLO26 end-to-end FSOCO export with one `1 × 3 × 640 × 640` float input, one
+`1 × 300 × 6` detection output, and the class metadata `yellow`, `blue`,
+`orange`, `large_orange`, `unknown` in that order. System Manager checks the
+export and runs a CPU inference pass before saving the model path.
 Set `ASURT_VISION_BACKEND=hsv` to compare with HSV. The LiDAR source density
 uses `ASURT_VELODYNE_PROFILE` and the downstream algorithm uses
 `ASURT_LIDAR_PROFILE`. Restart the relevant module or simulator session to

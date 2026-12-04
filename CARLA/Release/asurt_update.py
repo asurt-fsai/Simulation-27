@@ -1242,6 +1242,8 @@ def select_bundled_perception(stack):
             if not isinstance(stock_id, str) or stock_id not in sensors:
                 continue
             selected = {key: entry[key] for key in ("bundled_id", "hidden", "input_settings") if key in entry}
+            if stock_id == "zed2i" and entry.get("yolo_model_path"):
+                selected["yolo_model_path"] = entry["yolo_model_path"]
             if selected == entry:
                 continue
             if selected:

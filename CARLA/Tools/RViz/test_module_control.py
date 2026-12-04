@@ -14,6 +14,17 @@ import slam_settings
 
 
 class ModuleSwitchTests(unittest.TestCase):
+    def test_zed_detection_model_is_a_quoted_ros_parameter(self):
+        selected = "/mnt/c/Users/Team/Models/my export.onnx"
+        entries = mod.definitions({"zed2i": {"yolo_model_path": selected},
+                                   "velodyne": {"yolo_model_path": selected}})
+        modules = {entry.name: entry for entry in entries}
+        option = f"yolo_model_path:={json.dumps(selected)}"
+        self.assertIn(option, modules["zed2i"].command())
+        self.assertNotIn(option, modules["velodyne"].command())
+        bundled = next(entry for entry in mod.definitions({}) if entry.name == "zed2i")
+        self.assertNotIn(option, bundled.command())
+
     def test_mpc_uses_geometry_override_without_editing_the_installed_model(self):
         with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(
                 os.environ, {"XDG_CACHE_HOME": temporary}):
