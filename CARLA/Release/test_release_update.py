@@ -597,12 +597,19 @@ class ReleaseUpdateTest(unittest.TestCase):
         config = xdg / "asurt/module-sources.json"
         config.parent.mkdir(parents=True)
         original = {"control_mpc": {"binary": str(wrapper), "setup": "", "drive_topic": "/drive",
-                                     "planner_input_topic": "/planning/classical/path", "arguments": ["output_enabled:=true"]}}
+                                     "planner_input_topic": "/planning/classical/path", "arguments": ["output_enabled:=true"]},
+                    "control_acceleration": {"binary": "", "arguments": ["--ros-args", "-p", "output_enabled:=true"]}}
         config.write_text(json.dumps(original))
+        (config.parent / "modules.json").write_text('{"enabled":{"control_acceleration":false}}')
+        registry = self.root / "installed/tools/RViz/modules.conf"
+        registry.parent.mkdir(parents=True)
+        registry.write_text("# bundled module catalog\n")
         with patch.dict(os.environ, XDG_CONFIG_HOME=str(xdg)):
             asurt_update.migrate_legacy_mpc(self.root, self.root / "installed")
             asurt_update.migrate_legacy_mpc(self.root, self.root / "installed")
-        repaired = json.loads(config.read_text())["control_mpc"]
+        registered = json.loads(config.read_text())
+        repaired = registered["control_mpc"]
+        self.assertEqual(registered["control_acceleration"], original["control_acceleration"])
         self.assertEqual(repaired["binary"], str(executable))
         self.assertEqual(repaired["detected_planner_input"], "/skidpad_2027/path")
         self.assertEqual(repaired["planner_input_topic"], "")

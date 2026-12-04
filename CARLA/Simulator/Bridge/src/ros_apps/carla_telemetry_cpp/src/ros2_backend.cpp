@@ -387,6 +387,7 @@ void CarlaROS2Backend::set_control_config(double max_rpm, double max_steer_deg,
   max_rpm_ = max_rpm;
   max_steer_deg_ = max_steer_deg;
   control_mode_ = mode_cfg;
+  ackermann_standstill_rearmed_ = false;
 
   if (control_mode_.source == "ackermann_drive" && vehicle_actor_) {
     auto v =
@@ -1597,7 +1598,10 @@ void CarlaROS2Backend::apply_vehicle_control(double control_period_s) {
 
   const bool vcu_brake = !vcu_allows_drive();
   // A VCU brake takes priority while the optional monitor owns the simulation.
-  if (manual_control_override_ && !vcu_brake) return;
+  if (manual_control_override_ && !vcu_brake) {
+    ackermann_standstill_rearmed_ = false;
+    return;
+  }
 
   DriveCommands commands;
   {
@@ -1612,6 +1616,7 @@ void CarlaROS2Backend::apply_vehicle_control(double control_period_s) {
       commands.ackermann_received_at &&
       std::chrono::steady_clock::now() - *commands.ackermann_received_at >= timeout;
   if (commands.brake || vcu_brake || command_timed_out) {
+    ackermann_standstill_rearmed_ = false;
     t_rpc = PerfMonitor::tick();
     carla::rpc::VehicleControl ctrl = v->GetControl();
     perf.record("rpc.GetControl", t_rpc);
@@ -1656,6 +1661,7 @@ void CarlaROS2Backend::apply_vehicle_control(double control_period_s) {
       const double measured = measured_speed_ms_.load(std::memory_order_relaxed);
       const bool braking = std::abs(target_speed) < 0.1 ||
                            std::abs(measured) > std::abs(target_speed);
+      if (braking) ackermann_standstill_rearmed_ = false;
       ctrl.throttle = 0.0f;
       ctrl.brake = braking && full_brake_force > 0.0
                        ? std::clamp(-commands.ackermann.acceleration * vehicle_physics.mass /
@@ -1682,6 +1688,25 @@ void CarlaROS2Backend::apply_vehicle_control(double control_period_s) {
           ctrl.brake > 0.0f);
       return;
     }
+
+    const bool drive_requested = commands.ackermann_received_at && std::abs(target_speed) >= 0.1;
+    const double measured = measured_speed_ms_.load(std::memory_order_relaxed);
+    const bool starting_from_rest = drive_requested && std::abs(measured) < 0.1;
+    if (starting_from_rest) {
+      auto control = v->GetControl();
+      if (!ackermann_standstill_rearmed_ || control.hand_brake) {
+        // CARLA can retain a previous raw parking input when Ackermann takes over.
+        control.throttle = 0.0f;
+        control.brake = 0.0f;
+        control.hand_brake = false;
+        control.steering_mode = steering_mode_;
+        t_rpc = PerfMonitor::tick();
+        vehicle_client_->ApplyBatch(
+            {carla::rpc::Command::ApplyVehicleControl(v->GetId(), control)}, false);
+        perf.record("rpc.ReleaseParkingControl", t_rpc);
+      }
+    }
+    ackermann_standstill_rearmed_ = starting_from_rest;
 
     // CARLA's own Ackermann controller (Vehicle::ApplyAckermannControl) runs
     // the speed/acceleration PID loops server-side — gains are set once via
@@ -1716,7 +1741,6 @@ void CarlaROS2Backend::apply_vehicle_control(double control_period_s) {
     // / publish_tire_forces for the same caveat), so the brake light is
     // approximated from commanded-vs-measured speed instead of a real brake
     // value.
-    double measured = measured_speed_ms_.load(std::memory_order_relaxed);
     bool braking = std::abs(target_speed) + 0.2 < std::abs(measured);
     set_light_bit(
         *v,

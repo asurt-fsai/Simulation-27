@@ -300,6 +300,7 @@ class CarlaROS2Backend {
   };
   std::mutex drive_command_mutex_;
   DriveCommands drive_commands_;
+  bool ackermann_standstill_rearmed_{false};
 
   // Ackermann commanded state — forwarded as-is to CARLA's native
   // Vehicle::ApplyAckermannControl, which runs the speed/acceleration PID
