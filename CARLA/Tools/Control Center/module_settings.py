@@ -218,6 +218,8 @@ class ModuleSettings:
         self.editable = editable
         self.pending_import = {kind: values[kind] for kind in ("github", "zip") if values.get(kind)}
         self.input_selection = {key: dict(value) for key, value in values.get("input_settings", {}).items()}
+        for source, target in self.input_selection.get("topics", {}).items():
+            self.input_selection["topics"][source] = module_inputs.public_input_topic(target)
         self.input_modes = dict(values.get("input_modes", {}))
         self.scanned_inputs = values.get("scanned_inputs", {})
         self.detected_planner_input = values.get("detected_planner_input", "")
@@ -387,9 +389,9 @@ class ModuleSettings:
         outputs = tuple(self.variables[key].get().strip() for key in ("topic", "drive_topic"))
         choices = module_inputs.topic_choices(source, self.input_slots[source], self.input_publishers,
                                              outputs=outputs, controller=self.is_controller())
-        extra = (selected,) if selected and selected not in choices else ()
+        extra = (selected,) if selected and selected != source and selected not in choices else ()
         picker.configure(values=(native, *choices, *extra, "Custom topic…"))
-        picker.set(selected or native)
+        picker.set(selected if selected and selected != source else native)
 
     def set_input(self, category, key, value):
         choices = self.input_selection.setdefault(category, {})
@@ -408,6 +410,7 @@ class ModuleSettings:
             if not module_inputs.TOPIC.fullmatch(value):
                 messagebox.showerror("Module inputs", "Enter an absolute ROS topic such as /test/landmarks.", parent=self.window)
                 return None
+            value = module_inputs.public_input_topic(value)
         return value
 
     def choose_input_mode(self, parameter, label, choices):

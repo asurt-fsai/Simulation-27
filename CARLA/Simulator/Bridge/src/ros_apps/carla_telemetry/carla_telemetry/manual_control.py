@@ -40,7 +40,7 @@ Use ARROWS or WASD keys for control.
     T            : toggle vehicle's telemetry
 
     V            : Select next map layer (Shift+V reverse)
-    B            : toggle Force Manual control through ROS
+    B            : switch between ROS and keyboard control
     SHIFT + B    : unload current selected map layer
 
     R            : toggle recording images to disk
@@ -450,6 +450,8 @@ class KeyboardControl(object):
         self._ackermann_enabled = False
         self._ackermann_reverse = 1
         self._force_manual_control = False
+        self._manual_request = None
+        self._last_raw_input = None
 
         try:
             import yaml
@@ -461,7 +463,9 @@ class KeyboardControl(object):
                 config = yaml.safe_load(f)
             namespace = config.get('ros2', {}).get('namespace', 'sim')
             srv_name = config.get('ros2', {}).get('services', {}).get('force_manual_control', 'control/force_manual_control')
-            full_srv_name = f'/{namespace}/{srv_name}'
+            full_srv_name = srv_name if srv_name.startswith('/') else '/' + '/'.join(
+                part for part in (namespace.strip('/'), srv_name) if part
+            )
             self._max_velocity_ms = config.get('control', {}).get('max_velocity_kmh', 0.0) / 3.6
         except Exception as e:
             print(f"Failed to load config for ROS service, using default: {e}")
@@ -503,10 +507,61 @@ class KeyboardControl(object):
         else:
             raise NotImplementedError("Actor type not supported")
         self._steer_cache = 0.0
-        world.hud.notification("Press 'H' or '?' for help.", seconds=4.0)
+        world.hud.notification("Press B to take keyboard control. Press H for help.", seconds=4.0)
+
+    def request_manual_control(self, hud):
+        if self._manual_request is not None:
+            return
+        if not self._force_manual_client.service_is_ready():
+            hud.error("Keyboard control unavailable until the ROS bridge is ready")
+            return
+        desired = not self._force_manual_control
+        request = SetBool.Request(data=desired)
+        self._manual_request = desired, self._force_manual_client.call_async(request), time.monotonic()
+        hud.notification("Waiting for the ROS bridge to switch driving mode...")
+
+    def finish_manual_request(self, world):
+        if self._manual_request is None:
+            return
+        hud = world.hud
+        desired, future, started = self._manual_request
+        if not future.done():
+            if time.monotonic() - started >= 2.0:
+                future.cancel()
+                self._manual_request = None
+                hud.error("Driving mode request timed out. Press B to retry.")
+            return
+        self._manual_request = None
+        try:
+            response = future.result()
+        except RuntimeError as error:
+            hud.error(str(error))
+            return
+        if response is None or not response.success:
+            hud.error(response.message if response else "Driving mode request failed")
+            return
+        if desired and self._autopilot_enabled:
+            world.player.set_autopilot(False)
+            self._autopilot_enabled = False
+        self._force_manual_control = desired
+        self._last_raw_input = None
+        hud.notification("Keyboard control active" if desired else "ROS drive active")
+
+    def apply_raw_input(self, client, player):
+        control = self._control
+        signature = (player.id, control.throttle, control.steer, control.brake,
+                     control.hand_brake, control.reverse, control.manual_gear_shift,
+                     control.gear, getattr(control, 'steering_mode', None))
+        if signature != self._last_raw_input:
+            # Vehicle.apply_control caches the last command independently of the
+            # server's Ackermann controller. Send the first raw command on each
+            # handoff even if the values match the last keyboard session.
+            client.apply_batch([carla.command.ApplyVehicleControl(player.id, control)])
+            self._last_raw_input = signature
 
     def parse_events(self, client, world, clock, sync_mode):
         rclpy.spin_once(self._ros_node, timeout_sec=0.0)
+        self.finish_manual_request(world)
         
         if isinstance(self._control, carla.VehicleControl):
             current_lights = self._lights
@@ -534,16 +589,7 @@ class KeyboardControl(object):
                 elif event.key == K_b and pygame.key.get_mods() & KMOD_SHIFT:
                     world.load_map_layer(unload=True)
                 elif event.key == K_b:
-                    desired = not self._force_manual_control
-                    if self._force_manual_client.wait_for_service(timeout_sec=0.1):
-                        req = SetBool.Request()
-                        req.data = desired
-                        self._force_manual_client.call_async(req)
-                        rclpy.spin_once(self._ros_node, timeout_sec=0.05)
-                        self._force_manual_control = desired
-                        world.hud.notification(f"Force Manual: {'ON' if desired else 'OFF'}")
-                    else:
-                        world.hud.notification("Force Manual service unavailable")
+                    self.request_manual_control(world.hud)
                 elif event.key == K_h or (event.key == K_SLASH and pygame.key.get_mods() & KMOD_SHIFT):
                     world.hud.help.toggle()
                 elif event.key == K_TAB:
@@ -635,6 +681,7 @@ class KeyboardControl(object):
                     if event.key == K_f:
                         # Toggle ackermann controller
                         self._ackermann_enabled = not self._ackermann_enabled
+                        self._last_raw_input = None
                         if hasattr(self._ackermann_control, 'steering_mode') and hasattr(
                                 self._control, 'steering_mode'):
                             self._ackermann_control.steering_mode = self._control.steering_mode
@@ -738,7 +785,7 @@ class KeyboardControl(object):
                 # so we don't overwrite autonomous mode.
                 if self._force_manual_control:
                     if not self._ackermann_enabled:
-                        world.player.apply_control(self._control)
+                        self.apply_raw_input(client, world.player)
                     else:
                         if hasattr(self._ackermann_control, 'steering_mode') and hasattr(
                                 self._control, 'steering_mode'):
@@ -752,6 +799,13 @@ class KeyboardControl(object):
             elif isinstance(self._control, carla.WalkerControl):
                 self._parse_walker_keys(pygame.key.get_pressed(), clock.get_time(), world)
                 world.player.apply_control(self._control)
+
+        if isinstance(self._control, carla.VehicleControl):
+            world.hud.drive_mode = ("Traffic autopilot" if self._autopilot_enabled else
+                                    "Switching..." if self._manual_request else
+                                    "Keyboard (B for ROS)" if self._force_manual_control else
+                                    "ROS (B for keyboard)")
+            world.hud.keyboard_control = self._control if self._force_manual_control else None
 
     def _parse_vehicle_keys(self, keys, milliseconds):
         if keys[K_UP] or keys[K_w]:
@@ -790,6 +844,8 @@ class KeyboardControl(object):
         if not self._ackermann_enabled:
             self._control.steer = self._steer_cache
             self._control.hand_brake = keys[K_SPACE]
+            if self._control.brake or self._control.hand_brake:
+                self._control.throttle = 0.0
         else:
             self._ackermann_control.steer = self._steer_cache * self._max_steer_rad
 
@@ -839,6 +895,10 @@ class HUD(object):
         self._server_clock = pygame.time.Clock()
         self._detail_player_id = None
         self._details_next_ms = 0
+        self._control_next_ms = 0
+        self._applied_control = None
+        self.drive_mode = "ROS (B for keyboard)"
+        self.keyboard_control = None
         self._mu_line = 'Mu:      unavailable'
         road_weather = os.environ.get('ASURT_ROAD_WEATHER_DIR')
         self._road_weather = Path(road_weather) / 'road-weather-status.json' if road_weather else None
@@ -863,16 +923,23 @@ class HUD(object):
         v = world.player.get_velocity()
         c = world.player.get_control()
         now_ms = pygame.time.get_ticks()
-        if world.player.id != self._detail_player_id or now_ms >= self._details_next_ms:
+        changed_vehicle = world.player.id != self._detail_player_id
+        refresh_details = changed_vehicle or now_ms >= self._details_next_ms
+        if isinstance(c, carla.VehicleControl) and (changed_vehicle or now_ms >= self._control_next_ms):
+            self._control_next_ms = now_ms + 100
+            try:
+                telemetry = world.player.get_telemetry_data()
+                self._applied_control = telemetry.throttle, telemetry.steer, telemetry.brake, telemetry.gear
+                if refresh_details:
+                    self._mu_line = 'Mu:      ' + ' '.join(
+                        '%4.2f' % wheel.tire_friction for wheel in telemetry.wheels)
+            except RuntimeError:
+                self._applied_control = None
+                self._mu_line = 'Mu:      unavailable'
+        if refresh_details:
             # Slow HUD details should not require a round trip for every redraw.
             self._detail_player_id = world.player.id
             self._details_next_ms = now_ms + 250
-            try:
-                telemetry = world.player.get_telemetry_data()
-                tire_friction = [wheel.tire_friction for wheel in telemetry.wheels]
-                self._mu_line = 'Mu:      ' + ' '.join('%4.2f' % value for value in tire_friction)
-            except RuntimeError:
-                self._mu_line = 'Mu:      unavailable'
             if self._road_weather is not None:
                 try:
                     road = json.loads(self._road_weather.read_text())
@@ -908,17 +975,20 @@ class HUD(object):
             'Height:  % 18.0f m' % t.location.z,
             '']
         if isinstance(c, carla.VehicleControl):
+            throttle, steer, brake, gear = self._applied_control or (c.throttle, c.steer, c.brake, c.gear)
+            input_state = self.keyboard_control or c
             self._info_text += [
-                ('Throttle:', c.throttle, 0.0, 1.0),
-                ('Steer:', c.steer, -1.0, 1.0),
-                ('Brake:', c.brake, 0.0, 1.0),
-                ('Reverse:', c.reverse),
-                ('Hand brake:', c.hand_brake),
-                ('Manual:', c.manual_gear_shift),
-                'Gear:        %s' % {-1: 'R', 0: 'N'}.get(c.gear, c.gear)]
-            if hasattr(c, 'steering_mode'):
+                self.drive_mode,
+                ('Throttle:', throttle, 0.0, 1.0),
+                ('Steer:', steer, -1.0, 1.0),
+                ('Brake:', brake, 0.0, 1.0),
+                ('Reverse:', gear < 0),
+                ('Hand brake:', input_state.hand_brake),
+                ('Manual gear:', input_state.manual_gear_shift),
+                'Gear:        %s' % ('R' if gear < 0 else 'N' if gear == 0 else gear)]
+            if hasattr(input_state, 'steering_mode'):
                 self._info_text += [
-                    'Steer mode: %s' % steering_mode_hud_line(c.steering_mode)]
+                    'Steer mode: %s' % steering_mode_hud_line(input_state.steering_mode)]
             if self._show_ackermann_info:
                 ack_lines = [
                     '',

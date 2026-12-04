@@ -55,39 +55,23 @@ The ZED 2i body is simulated as a left and right RGB camera rigidly attached
 to the same hero: two optical centers of a single stereo assembly.
 Initial simulated baseline is 0.120 m, image size 640x360 per eye, wide
 horizontal FOV assumption 110 degrees, and target output 10 stereo pairs/s.
-The current camera configuration uses the Blender assembly origin
-(x=0.45618349 m, y=+0.02084175 m left, z=0.73042095 m), with the two
-simulated lenses placed 0.060 m to each side of this midpoint. Earlier
-provisional camera positions (x=0.67866, z=0.95 m) were based on image
-visibility and do not correspond to the measured source-model origin.
-The precise real ZED 2i optical-center offset inside its housing remains to
-be calibrated and the two CARLA eyes are not hardware synchronized.
-ROS y points left; CARLA y points right. Hardware lens choice, exact position
-and per-unit intrinsics remain calibration inputs, not known facts.
+The 2026 stereo midpoint is `(0.484, 0.037, 0.727)` m in the CARLA
+hero-relative ROS frame, pitched 15 degrees down. The lenses are 0.060 m
+to either side of that midpoint. On FlatAsphalt, the settled mount is about
+0.737 m above the road. Per-unit intrinsics remain calibration inputs.
 
-## Source-model sensor extrinsics and URDF convention — 2026-11-20
+## Team LiDAR mount
 
-The model evidence is in
-`fsai_simulation/fsai_description/urdf/fsaiurdf_manifest.json` and the
-generated `fsaiurdf.urdf`. The manifest lists the **original Blender world**
-LiDAR object origin at (0.37553552, +0.01003163, 0.69655180) metres and
-the camera object origin at (0.45618349, +0.02084175, 0.73042095). Both
-use +X forward, +Y left, +Z up. For CARLA sensor actor attachment, their
-local Y is negated. The source LiDAR and camera rotations are zero.
+Both Velodyne profiles place the measurement origin at
+`(0.774, 0.037, 0.489)` m in the hero-relative ROS frame, about 0.499 m
+above the road. This represents a Puck centred on the 2026 CAD example
+plate with the manufacturer's roughly 37 mm base-to-origin offset.
+The shared ADS-DV's standard sensor configuration uses the ZED camera.
 
-The URDF exporter shifts its `base_link` by the original Blender world
-coordinate (0.32656395, 0.02191870, 0) m, so its `lidar_joint` and
-`camera_joint` offsets appear smaller. The CARLA FSAI hero's actor frame
-tracks the original model coordinates, and `/odom`/bridge TF tracks the
-CARLA actor. Do **not** apply the shifted URDF joint offsets directly to
-CARLA attachments or to the static `base_link` TF of these observers.
-
-The LiDAR configuration in `Adapters/CARLA/LiDAR/asurt_velodyne_sim/config/vlp32c.yaml`
-and the stereo configuration in `src/asurt_zed2i_sim/config/zed2i.yaml`
-hold these measured assembly origins. Their beam/emission centers may differ
-slightly from the mesh object origins; the mesh is not a calibrated sensor
-housing. Check the attached actors and ROS `/tf_static` **after restarting**
-the observers because changing YAML does not change actors already alive.
+ROS Y points left, so the CARLA attachment negates Y. The observer TF
+offsets are relative to the CARLA actor used by `/odom`. The separate
+Blender/URDF export uses a shifted `base_link`. Restart the observers to
+load changes to the attachments and their static transforms.
 
 ## Stable interfaces: old system today, new system later
 

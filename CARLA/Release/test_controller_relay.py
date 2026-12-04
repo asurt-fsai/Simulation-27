@@ -79,7 +79,11 @@ class ControllerRelayTests(unittest.TestCase):
             relay.forward_command(command)
             self.assertEqual(relay.drive_output.publish.call_count, 1)
 
-            relay.forward_path(0, path)
-            now.return_value += relay.PATH_TIMEOUT + .1
+            fresh = Object(header=Object(frame_id="map", stamp=101), poses=path.poses)
+            relay.forward_path(0, fresh)
+            now.return_value += relay.PATH_TIMEOUT / 2
+            relay.forward_path(0, fresh)
+            self.assertEqual(relay.path_output.publish.call_count, 2)
+            now.return_value += relay.PATH_TIMEOUT / 2 + .1
             relay.forward_command(command)
             self.assertEqual(relay.drive_output.publish.call_count, 1)

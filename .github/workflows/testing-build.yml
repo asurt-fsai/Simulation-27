@@ -40,6 +40,33 @@ jobs:
               exit 0
             fi
           fi
+          bridge=CARLA/Simulator/Bridge/src/ros_apps/carla_telemetry_cpp
+          if ! git diff --quiet "refs/tags/$stable" HEAD -- "$bridge"; then
+            previous=$(gh release list -R "$GITHUB_REPOSITORY" --limit 40 --exclude-drafts --json tagName \
+              --jq '[.[].tagName | select(test("^testing-[0-9]+$"))] | sort_by(split("-")[1] | tonumber) | last // empty')
+            if [[ -z "$previous" ]]; then
+              echo "This commit needs a locally rebuilt bridge. See CARLA/Release/README.md." >&2
+              exit 1
+            fi
+            git fetch -q --depth=1 origin "refs/tags/$previous:refs/tags/$previous"
+            if ! git diff --quiet "refs/tags/$previous" HEAD -- "$bridge"; then
+              echo "This commit needs a locally rebuilt bridge. See CARLA/Release/README.md." >&2
+              exit 1
+            fi
+            previous_base=$(mktemp -d)
+            gh release download "$previous" -R "$GITHUB_REPOSITORY" -p asurt-release.json \
+              -p ASURT-Editable-Workspace.tar.gz -D "$previous_base"
+            python3 - "$base/asurt-release.json" "$previous_base/asurt-release.json" <<'PY'
+          import json, sys
+          stable, testing = [json.load(open(path)) for path in sys.argv[1:]]
+          assert stable["stack"]["sha256"] == testing["stack"]["sha256"], "Rebuild against the new base stack."
+          for platform, asset in stable["runtime"].items():
+              assert asset["sha256"] == testing["runtime"][platform]["sha256"], "Rebuild against the new runtime."
+          assert any(path.endswith("/carla_telemetry_node")
+                     for path in testing["stack_patch"]["startup_files"]), "Testing patch has no verified bridge."
+          PY
+            base=$previous_base
+          fi
           python3 CARLA/Release/build_channel_release.py --branch testing --tag "$tag" --output "$out" \
             --base-manifest "$base/asurt-release.json" --base-patch "$base/ASURT-Editable-Workspace.tar.gz"
           printf '%s\n' "Testing build from commit $GITHUB_SHA." \

@@ -5,6 +5,7 @@ user-owned executable paths from the registry may receive a stop signal.
 """
 from dataclasses import dataclass, replace
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,11 +31,40 @@ AUTONOMOUS_CONTROLLERS = ("control_pure_pursuit_auto", "control_stanley_auto")
 DRIVE_CONTROLLERS = (*AUTONOMOUS_CONTROLLERS, "control_pure_pursuit", "control_stanley",
                      "control_fs26_simple", "control_fs26_adaptive")
 MANUAL_PLANNERS = {"planning_goal_pose", "planning_track_goal"}
-MAP_FRAME_PLANNERS = {"planning_classical", "planning_acceleration", "planning_skidpad",
-                      "planning_goal_pose"}
 PREVIEW_PATHS = {"/planning/deep_learning/raw_path"}
 CONTROL_REFERENCE_TOPIC = "/asurt/control/reference_path"
 CONTROL_COMMAND_TOPIC = "/asurt/control/controller_command"
+
+
+def mpc_model_arguments(binary, arguments):
+    executable = Path(binary)
+    if executable.parts[-3:] != ("lib", "mpc_controller", "mpc_controller_node"):
+        return ()
+    if any(arg == "--params-file" or arg.startswith("--params-file=")
+           or re.search(r"(?:^|:)model_path:=", arg) for arg in arguments):
+        return ()
+    original = executable.parents[2] / "share/mpc_controller/config/model.json"
+    try:
+        model = json.loads(original.read_text(encoding="utf-8"))
+        if not isinstance(model, dict) or model.get("wheelbase") != 1.575:
+            return ()
+        if b"model_path\0" not in executable.read_bytes():
+            return ()
+        model["wheelbase"] = 1.530
+        contents = (json.dumps(model, indent=2) + "\n").encode("utf-8")
+        cache = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "asurt/mpc"
+        target = cache / (hashlib.sha256(contents).hexdigest() + ".json")
+        if not target.is_file():
+            cache.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=cache, delete=False) as temporary:
+                temporary.write(contents)
+            try:
+                os.replace(temporary.name, target)
+            finally:
+                Path(temporary.name).unlink(missing_ok=True)
+        return ("--ros-args", "-p", f"model_path:={json.dumps(str(target))}", "--")
+    except (OSError, ValueError):
+        return ()
 
 
 @dataclass(frozen=True)
@@ -89,6 +119,8 @@ class Module:
         prefix = ["env", *environment] if environment else []
         if not self.local:
             return [*prefix, "bash", str(self.script), *arguments]
+        if self.drives_vehicle:
+            arguments += mpc_model_arguments(self.binary, arguments)
         if self.controller_relay:
             arguments = ("--ros-args", "-r", f"{self.planner_input_topic}:={CONTROL_REFERENCE_TOPIC}",
                          "-r", f"{self.drive_topic or '/drive'}:={CONTROL_COMMAND_TOPIC}", "--", *arguments)
@@ -434,16 +466,12 @@ def module_plan(entries=None, overrides=None, *, config=None, automatic_planner=
             waiting_for_planner = not planner
     if planner_input:
         selected = planner if planner in candidates else ""
-        # Stock map-frame planners can connect to the controller through ROS
-        # remaps alone. Keep the compatibility relay for other providers.
-        producers = [module for module in entries if selected and module.topic == selected]
-        direct = (len(producers) == 1 and not producers[0].local
-                  and producers[0].stock_id in MAP_FRAME_PLANNERS)
-        use_relay = relay_controller and not direct
+        # Automatic discovery can gain or lose a source during a run. Keep
+        # the controller's endpoints stable while the relay gates commands.
         entries = [replace(module, planner_input_topic=planner_input, planner_topic=selected,
-                           controller_relay=use_relay,
+                           controller_relay=relay_controller,
                            input_topics=tuple((source, target) for source, target in module.input_topics
-                                              if not use_relay or source != planner_input))
+                                              if not relay_controller or source != planner_input))
                    if module.name == controller else module for module in entries]
     cone_map = ids.get("slam_cone_map")
     if fake:

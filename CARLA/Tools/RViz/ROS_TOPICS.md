@@ -46,10 +46,16 @@ applies modeled lens effects and noise to the images used for detections and
 the detection overlay. The VLP-32C continues at 10 revolutions per second.
 Runtime load can reduce delivered rates.
 
-For a routed local controller, System Manager applies a direct ROS remap when
-the selected provider is a bundled map-frame planner. The controller publishes
-directly to `/drive`. Other planner providers retain the compatibility relay
-through `/asurt/control/reference_path`.
+For a routed local controller, System Manager keeps the controller connected
+to `/asurt/control/reference_path` and `/asurt/control/controller_command` as
+planner availability changes. The relay forwards commands to `/drive` while a
+valid path is available.
+
+The managed Classical, Acceleration, and Skidpad planners keep their public
+path topics available to direct subscribers during short publishing gaps. The
+buffer republishes the last valid path with its original timestamp for up to
+one second. An explicit empty path clears it immediately. Competition raw mode
+exposes the planner output directly.
 
 | Topic | Publisher | Consumers or purpose |
 | --- | --- | --- |

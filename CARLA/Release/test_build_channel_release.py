@@ -79,7 +79,7 @@ class ChannelReleaseTests(unittest.TestCase):
         adapter = Path("Adapters/CARLA/Camera") / package
         source = Path("CARLA/Modules/Perception") / adapter
         workspace = build_release.PERCEPTION_WORKSPACE
-        relative_files = [Path(package) / "legacy_motion.py", Path("package.xml"),
+        relative_files = [Path(package) / "legacy_motion.py", Path(package) / "optics.py", Path("package.xml"),
                           Path("config/zed2i.yaml")]
         changes = "".join(f"M\0{(source / path).as_posix()}\0" for path in relative_files)
         with tempfile.TemporaryDirectory() as temporary:
@@ -90,6 +90,23 @@ class ChannelReleaseTests(unittest.TestCase):
                 install_parent = "lib/python3.10/site-packages" if path.parts[0] == package else f"share/{package}"
                 for parent in (build_release.PERCEPTION / adapter, workspace / "src" / package,
                                workspace / "install" / package / install_parent):
+                    self.assertEqual((root / parent / path).read_bytes(),
+                                     (build_release.REPOSITORY / source / path).read_bytes())
+
+    def test_package_both_team_lidar_mount_configurations(self):
+        package = "asurt_velodyne_sim"
+        adapter = Path("Adapters/CARLA/LiDAR") / package
+        source = Path("CARLA/Modules/Perception") / adapter
+        workspace = build_release.PERCEPTION_WORKSPACE
+        relative_files = [Path("config/vlp16.yaml"), Path("config/vlp32c.yaml")]
+        changes = "".join(f"M\0{(source / path).as_posix()}\0" for path in relative_files)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with patch.object(build_channel_release.subprocess, "check_output", return_value=changes):
+                build_channel_release.copy_changed_files("previous-release", root)
+            for path in relative_files:
+                for parent in (build_release.PERCEPTION / adapter, workspace / "src" / package,
+                               workspace / "install" / package / "share" / package):
                     self.assertEqual((root / parent / path).read_bytes(),
                                      (build_release.REPOSITORY / source / path).read_bytes())
 

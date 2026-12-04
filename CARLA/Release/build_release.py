@@ -41,6 +41,10 @@ PYTHON_ADAPTERS = {
     "asurt_zed2i_sim": "Camera",
     "asurt_velodyne_sim": "LiDAR",
 }
+PYTHON_ADAPTER_METADATA = {
+    "asurt_zed2i_sim": ("package.xml", "config/zed2i.yaml"),
+    "asurt_velodyne_sim": ("config/vlp16.yaml", "config/vlp32c.yaml"),
+}
 DRIVING_SOURCE = Path("CARLA/Simulator/Bridge/src/ros_apps/carla_telemetry/carla_telemetry/manual_control.py")
 BRIDGE = Path("Simulation/CARLA/Bridge/Carla_ASU_Bridge")
 BRIDGE_CONFIG = Path("CARLA/Simulator/Bridge/config/carla_interface_config.yaml")
@@ -196,7 +200,8 @@ def stage_fs26(stack):
 def adapt_launchers(source, stack):
     launch = stack / "Simulation/CARLA/Launchers"
     launch.mkdir(parents=True, exist_ok=True)
-    for name in ("map_packs.py", "map_pack_panel.py", "managed_modules.py", "controller_relay.py", "native_vulkan.py", "release_update.py",
+    for name in ("map_packs.py", "map_pack_panel.py", "managed_modules.py", "controller_relay.py",
+                 "planner_path_buffer.py", "native_vulkan.py", "release_update.py",
                  "world_selection.py", "weather_grip.py", "road_weather.py", "windows_interop.py", "process_ownership.py",
                  "flat-asphalt.json", "MAP_PACKS.md", "author-wet-road-materials.py", "Icons"):
         copy(source / name, launch / name)
@@ -389,9 +394,11 @@ def build_stack(args, output, workspace):
     for package in PYTHON_ADAPTERS:
         for name in ("node.py", "weather.py"):
             copy_python_adapter_file(package, name, stack)
-    copy_python_adapter_file("asurt_zed2i_sim", "legacy_motion.py", stack)
-    for name in ("package.xml", "config/zed2i.yaml"):
-        copy_python_adapter_metadata("asurt_zed2i_sim", name, stack)
+    for name in ("legacy_motion.py", "optics.py"):
+        copy_python_adapter_file("asurt_zed2i_sim", name, stack)
+    for package, files in PYTHON_ADAPTER_METADATA.items():
+        for name in files:
+            copy_python_adapter_metadata(package, name, stack)
     copy_driving_window(stack)
     common = Path(OVERLAYS[0]) / "src"
     for package in ("asurt_msgs", "tf_helper"):

@@ -3,13 +3,11 @@ asurt_velodyne_sim_node:
     host: "127.0.0.1"
     port: 2000
     role_name: "hero"
-    # Original FSAI Blender LiDAR housing origin. CARLA hero origin aligns
-    # with Blender world origin, not the URDF's shifted base_link origin.
-    # ROS +Y left; the CARLA sensor attachment uses -mount_y_m.
-    # Housing center is not a calibration of internal VLP-16 laser origin.
-    mount_x_m: 0.3755355179
-    mount_y_m: 0.0100316303
-    mount_z_m: 0.6965517998
+    # Team mount at the centre of the 2026 CAD example plate.
+    # The optical origin is 37.7 mm above the VLP-16 base.
+    mount_x_m: 0.774
+    mount_y_m: 0.037
+    mount_z_m: 0.489
     frame_id: "velodyne"
     base_frame_id: "base_link"
     topic: "/velodyne_points"

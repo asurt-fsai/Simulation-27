@@ -14,6 +14,24 @@ import slam_settings
 
 
 class ModuleSwitchTests(unittest.TestCase):
+    def test_mpc_uses_geometry_override_without_editing_the_installed_model(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(
+                os.environ, {"XDG_CACHE_HOME": temporary}):
+            root = Path(temporary)
+            executable = root / "lib/mpc_controller/mpc_controller_node"
+            executable.parent.mkdir(parents=True)
+            executable.write_bytes(b"model_path\0")
+            model = root / "share/mpc_controller/config/model.json"
+            model.parent.mkdir(parents=True)
+            model.write_text('{"wheelbase": 1.575, "dt": 0.05}')
+            args = mod.mpc_model_arguments(str(executable), ())
+            generated = Path(json.loads(args[2].removeprefix("model_path:=")))
+            self.assertEqual(json.loads(generated.read_text()), {"wheelbase": 1.53, "dt": 0.05})
+            self.assertEqual(json.loads(model.read_text())["wheelbase"], 1.575)
+            self.assertEqual(mod.mpc_model_arguments(str(executable), ("-p", "model_path:=custom")), ())
+            model.write_text('{"wheelbase": 1.6}')
+            self.assertEqual(mod.mpc_model_arguments(str(executable), ()), ())
+
     def test_topic_dropdowns_offer_bundled_and_live_compatible_publishers(self):
         publishers = {"/bag/points": module_inputs.CLOUD, "/bag/image": "sensor_msgs/msg/Image",
                       "/lidar/private_output": module_inputs.CLOUD}
@@ -23,12 +41,17 @@ class ModuleSwitchTests(unittest.TestCase):
         self.assertEqual(module_inputs.topic_choices("/perception_landmarks", module_inputs.LANDMARKS,
                                                      {"/bag/local_cones": module_inputs.LANDMARKS}),
                          ("/bag/local_cones",))
-        paths = module_inputs.topic_choices("/path", module_inputs.PATH,
-                                          {module_inputs.PREVIEW_PATH: module_inputs.PATH,
-                                           "/asurt/control/reference_path": module_inputs.PATH}, controller=True)
+        internal = "/asurt/planner_output/planning/classical/path"
+        paths = module_inputs.topic_choices("/path", module_inputs.PATH, {
+            "/asurt/control/reference_path": module_inputs.PATH, internal: module_inputs.PATH,
+            **{topic: module_inputs.PATH for topic in module_inputs.CONTROLLER_PREVIEWS},
+        }, controller=True)
         self.assertIn("/planning/skidpad/path", paths)
-        self.assertNotIn(module_inputs.PREVIEW_PATH, paths)
         self.assertNotIn("/asurt/control/reference_path", paths)
+        self.assertNotIn(internal, paths)
+        self.assertTrue(module_inputs.CONTROLLER_PREVIEWS.isdisjoint(paths))
+        _, remaps = module_inputs.selections({"input_settings": {"topics": {"/path": internal}}})
+        self.assertEqual(remaps, {"/path": "/planning/classical/path"})
 
     def test_cone_source_switches_the_dependency_and_ros_parameter(self):
         def planner(mode, topics=None):
@@ -122,7 +145,8 @@ reference = create_subscription<nav_msgs::msg::Path>(path, 10, callback);
         plan, _, _ = mod.module_plan(entries, {"team_controller": True},
                                      automatic_planner=lambda _: "/planning/classical/path", relay_controller=True)
         selected = next(module for module in plan if module.name == "team_controller")
-        self.assertIn("/skidpad_2027/path:=/planning/classical/path", selected.command())
+        self.assertEqual(selected.planner_topic, "/planning/classical/path")
+        self.assertIn(f"/skidpad_2027/path:={mod.CONTROL_REFERENCE_TOPIC}", selected.command())
         self.assertEqual(module_inputs.planner_subscription(dict(inputs, **{"/other": module_inputs.PATH})), "")
 
     def test_imported_controller_uses_the_original_command_topic_for_remapping(self):
@@ -407,7 +431,7 @@ self.create_publisher(AckermannDriveStamped, '/ackr', 10)
         controller = next(module for module in plan if module.name == "future_controller")
         self.assertEqual(controller.command()[7], "/future/reference:=/planning/classical/path")
 
-    def test_runtime_remaps_stock_map_planners_and_relays_other_providers(self):
+    def test_managed_controller_keeps_its_command_when_planner_availability_changes(self):
         sources = {
             "team_controller": {"binary": "/tmp/team/controller", "label": "Team controller",
                                 "group": "Control", "topic": "", "drive_topic": "/team/drive",
@@ -415,27 +439,31 @@ self.create_publisher(AckermannDriveStamped, '/ackr', 10)
         }
         entries = mod.definitions(sources)
 
-        def plan(modules, topic):
+        def plan(modules, topic, *, relay=True):
             with mock.patch.object(mod, "autonomous_planner", return_value=""):
-                result, _, _ = mod.module_plan(
+                result, _, effective = mod.module_plan(
                     modules, {"team_controller": True}, automatic_planner=lambda _: topic,
-                    relay_controller=True)
+                    relay_controller=relay)
+            if relay:
+                self.assertTrue(effective["team_controller"])
             return next(module for module in result if module.name == "team_controller")
 
-        for topic in ("/planning/classical/path", "/planning/acceleration/path",
-                      "/planning/skidpad/path"):
+        waiting = plan(entries, "")
+        self.assertTrue(waiting.controller_relay)
+        command = waiting.command()
+        self.assertIn(f"/team/reference:={mod.CONTROL_REFERENCE_TOPIC}", command)
+        self.assertIn(f"/team/drive:={mod.CONTROL_COMMAND_TOPIC}", command)
+        for topic in ("/planning/classical/path", "", "/planning/acceleration/path",
+                      "/planning/skidpad/path", "/planning/deep_learning/path"):
             with self.subTest(topic=topic):
-                direct = plan(entries, topic)
-                self.assertFalse(direct.controller_relay)
-                self.assertIn(f"/team/reference:={topic}", direct.command())
-                self.assertIn("/team/drive:=/drive", direct.command())
+                entry = plan(entries, topic)
+                self.assertEqual(entry.planner_topic, topic)
+                self.assertEqual(entry.command(), command)
 
-        relayed = plan(entries, "/planning/deep_learning/path")
-        self.assertTrue(relayed.controller_relay)
-        self.assertIn(f"/team/reference:={mod.CONTROL_REFERENCE_TOPIC}", relayed.command())
-
-        override = mod.definitions(sources | {"planning_classical": {"binary": "/tmp/team/planner"}})
-        self.assertTrue(plan(override, "/planning/classical/path").controller_relay)
+        direct = plan(entries, "/planning/classical/path", relay=False)
+        self.assertFalse(direct.controller_relay)
+        self.assertIn("/team/reference:=/planning/classical/path", direct.command())
+        self.assertIn("/team/drive:=/drive", direct.command())
 
     def test_noise_settings_persist_independently_and_reject_invalid_values(self):
         with tempfile.TemporaryDirectory() as directory, \

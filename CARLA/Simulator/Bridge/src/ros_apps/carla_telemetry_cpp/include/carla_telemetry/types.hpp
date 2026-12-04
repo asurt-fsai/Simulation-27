@@ -47,6 +47,8 @@ struct BatteryState {
   double power_load = 0.0;       // W
   double temperature = 25.0;     // deg C
   bool is_depleted = false;
+  bool is_charging = false;
+  bool lead_acid = false;
   double capture_time = 0.0;  // epoch seconds
 };
 

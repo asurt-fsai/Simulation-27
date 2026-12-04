@@ -335,6 +335,15 @@ void CarlaTelemetryNode::setup_vehicle() {
   }
 
   mode_cfg.max_velocity_ms = ctrl["max_velocity_kmh"].as<double>(0.0) / 3.6;
+  if (auto geometry = ctrl["steering_geometry"]) {
+    const auto wheelbase = geometry["wheelbase_m"].as<double>();
+    const auto front_track = geometry["front_track_m"].as<double>();
+    if (!(std::isfinite(wheelbase) && wheelbase > 0.0 &&
+          std::isfinite(front_track) && front_track > 0.0)) {
+      throw std::invalid_argument("Invalid control.steering_geometry");
+    }
+    mode_cfg.steer_track_ratio = front_track / (2.0 * wheelbase);
+  }
   mode_cfg.hold_brake_at_standstill =
       ctrl["hold_brake_at_standstill"].as<bool>(true);
   mode_cfg.standstill_speed_ms = ctrl["standstill_speed_ms"].as<double>(0.1);
@@ -499,7 +508,10 @@ void CarlaTelemetryNode::setup_sensors() {
       bat["start_draining"].as<bool>(true),
       bat["enable_recharge"].as<bool>(false),
       bat["charging_time"].as<double>(1), bat["update_rate"].as<double>(10),
-      bat["ambient_temperature"].as<double>(25.0));
+      bat["ambient_temperature"].as<double>(25.0),
+      bat["traction_efficiency"].as<double>(1.0),
+      bat["max_traction_power"].as<double>(5000.0),
+      bat["chemistry"].as<std::string>("") == "lead_acid");
   backend_->set_battery_controller(battery_.get());
 
   // IMU
@@ -975,7 +987,7 @@ void CarlaTelemetryNode::battery_loop(double hz) {
   using clock = std::chrono::steady_clock;
   double period = 1.0 / hz;
   auto next_time = clock::now();
-  auto prev_time = clock::now();
+  double previous_capture_time = 0.0;
 
   while (!shutdown_.load() && rclcpp::ok()) {
     auto now = clock::now();
@@ -992,15 +1004,13 @@ void CarlaTelemetryNode::battery_loop(double hz) {
     if (!vehicle_ || !vehicle_->is_running()) continue;
 
     try {
-      auto wall_now = clock::now();
-      double dt = std::chrono::duration<double>(wall_now - prev_time).count();
-      prev_time = wall_now;
-
       auto vel = vehicle_->actor()->GetVelocity();
       double speed = std::sqrt(vel.x * vel.x + vel.y * vel.y + vel.z * vel.z);
-      double capture_time =
-          sim_now_epoch();  // shared sim clock (see sensor_clock.hpp)
-      auto state = battery_->update(speed, dt);
+      double capture_time = sim_now_epoch();
+      const double dt = previous_capture_time > 0.0
+                            ? std::max(capture_time - previous_capture_time, 0.0) : 0.0;
+      previous_capture_time = capture_time;
+      auto state = battery_->update(speed, dt, backend_->traction_shaft_power_w());
       state.capture_time = capture_time;
       if (backend_) {
         backend_->publish_battery(state);

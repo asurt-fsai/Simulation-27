@@ -105,6 +105,7 @@ class CarlaROS2Backend {
     PIDConfig rpm_pid;
     AckermannControllerConfig ackermann_controller;
     double max_velocity_ms = 0.0;  // speed cap (m/s); <=0 disables the limiter
+    double steer_track_ratio = 0.0;  // front track / (2 * wheelbase)
 
     // Hold the brake when the commanded speed is zero and the vehicle is
     // already stopped, instead of coasting in neutral. A P-only speed
@@ -124,6 +125,7 @@ class CarlaROS2Backend {
   };
 
   void set_battery_controller(CarlaBattery* battery) { battery_ = battery; }
+  double traction_shaft_power_w() const { return traction_shaft_power_w_.load(); }
   void set_vehicle(CarlaVehicle* vehicle) { vehicle_ = vehicle; }
   void set_vehicle_actor(carla::SharedPtr<carla::client::Actor> actor,
                          carla::client::Client& client) {
@@ -246,6 +248,9 @@ class CarlaROS2Backend {
   CarlaBattery* battery_ = nullptr;
   double max_rpm_ = 150.0;
   double max_steer_deg_ = 16.0;
+  double inner_steering_rad(double bicycle_rad) const;
+  double bicycle_steering_deg(double left_deg, double right_deg) const;
+  std::atomic<double> traction_shaft_power_w_{0.0};
   ControlModeConfig control_mode_;
   std::string drive_mode_ = "AWD";  // mirrors vehicle.drive_mode
 
