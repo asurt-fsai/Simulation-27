@@ -13,56 +13,59 @@ import sys
 import tempfile
 
 
-def use_cpu_for_incompatible_driver(result):
-    # CUDA_ERROR_SYSTEM_DRIVER_MISMATCH / CUDA_ERROR_COMPAT_NOT_SUPPORTED_ON_DEVICE
-    if result not in (803, 804):
-        return False
-    print(f'CUDA driver compatibility check failed (error {result}). '
-          'Repair or update the NVIDIA driver to re-enable CUDA.',
-          file=sys.stderr, flush=True)
-    return True
+def running_on_wsl():
+    release = os.uname().release.lower()
+    return 'microsoft-standard' in release or 'wsl2' in release
 
 
-def nvidia_present():
-    if Path('/dev/dxg').exists():
+def nvidia_present(wsl):
+    if wsl:
         smi = shutil.which('nvidia-smi.exe')
         if smi:
-            probe = subprocess.run([smi, '-L'], capture_output=True, text=True, timeout=10)
-            return 'GPU 0:' in probe.stdout
+            try:
+                probe = subprocess.run([smi, '-L'], capture_output=True, text=True, timeout=8)
+                if probe.returncode == 0 and 'GPU 0:' in probe.stdout:
+                    return True
+            except (OSError, subprocess.SubprocessError):
+                pass
     for device in Path('/sys/bus/pci/devices').glob('*'):
-        if (device / 'vendor').read_text().strip() != '0x10de':
+        try:
+            if ((device / 'vendor').read_text().strip() == '0x10de'
+                    and (device / 'class').read_text().startswith('0x03')):
+                return True
+        except OSError:
             continue
-        if (device / 'class').read_text().startswith('0x03'):
-            return True
     return False
 
 
-def cuda_available():
+def unavailable_cuda(reason, wsl):
+    if not nvidia_present(wsl):
+        return 'cpu'
+    guidance = ('Check the Windows NVIDIA driver and WSL GPU access.' if wsl else
+                'Check nvidia-smi and the Ubuntu NVIDIA driver. Reboot if the driver was just updated.')
+    print(f'NVIDIA GPU detected. {reason} {guidance}', file=sys.stderr, flush=True)
+    return 'cuda-pending'
+
+
+def cuda_status():
     if os.environ.get('CUDA_VISIBLE_DEVICES') in {'', '-1'}:
-        return False
+        return 'cpu'
+    wsl = running_on_wsl()
     wsl_driver = Path('/usr/lib/wsl/lib/libcuda.so.1')
     try:
-        driver = ctypes.CDLL(str(wsl_driver) if wsl_driver.is_file() else 'libcuda.so.1')
-    except OSError as error:
-        if nvidia_present():
-            raise RuntimeError('An NVIDIA GPU was detected. Install or update its CUDA-capable host driver and rerun the installer.') from error
-        return False
+        driver = ctypes.CDLL(str(wsl_driver) if wsl and wsl_driver.is_file() else 'libcuda.so.1')
+    except OSError:
+        return unavailable_cuda('The CUDA driver library could not be loaded.', wsl)
     result = driver.cuInit(0)
-    if use_cpu_for_incompatible_driver(result):
-        return False
-    if result == 100:  # CUDA_ERROR_NO_DEVICE
-        if not nvidia_present():
-            return False
-        raise RuntimeError('The NVIDIA GPU is present but unavailable to CUDA. Check the host driver and WSL2 GPU support, then rerun.')
     if result != 0:
-        raise RuntimeError(f'The CUDA host driver failed to initialize (error {result}). Update the driver and rerun.')
+        return unavailable_cuda(f'The CUDA driver could not initialize (error {result}).', wsl)
     count = ctypes.c_int()
     result = driver.cuDeviceGetCount(ctypes.byref(count))
-    if use_cpu_for_incompatible_driver(result):
-        return False
     if result != 0:
-        raise RuntimeError(f'CUDA could not enumerate devices (error {result}).')
-    return count.value > 0
+        return unavailable_cuda(f'The CUDA driver could not enumerate devices (error {result}).', wsl)
+    if count.value == 0:
+        return unavailable_cuda('The CUDA driver reported zero available devices.', wsl)
+    return 'cuda'
 
 
 def verify(root, backend):
@@ -109,8 +112,8 @@ def restore_cuda(root, state, data_root):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError("Stop the ASURT simulator before restoring GPU inference.") from None
-        if not cuda_available():
-            raise RuntimeError("CUDA is unavailable. Repair the NVIDIA driver and check nvidia-smi before retrying.")
+        if cuda_status() != 'cuda':
+            raise RuntimeError("CUDA is unavailable on this installation.")
 
         key = hashlib.sha256((root / "bin/cuda-requirements.txt").read_bytes()).hexdigest()
         cuda = data_root / "inference" / key
@@ -134,7 +137,7 @@ if __name__ == '__main__':
     parser.add_argument('--data-root', type=Path)
     args = parser.parse_args()
     if args.action == 'detect':
-        print('cuda' if cuda_available() else 'cpu')
+        print(cuda_status())
     elif args.action == 'restore-cuda':
         if args.data_root is None:
             parser.error('restore-cuda requires --data-root')

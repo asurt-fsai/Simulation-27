@@ -253,7 +253,7 @@ def ensure_artifact(asset, args, cache, target, label, *, shipping=None):
             return False
 
     if complete(target):
-        print(f"{label} is up to date.")
+        print(f"Using cached files for {label}.")
         return False
     if os.path.lexists(target):
         print(f"Repairing {label} from its verified release archive.", flush=True)
@@ -572,40 +572,53 @@ runpy.run_path(verifier, run_name="__main__")
     return cuda
 
 
-def prepare_inference(root, stack):
-    mode = subprocess.check_output([sys.executable, stack / 'bin/inference.py', 'detect'], text=True).strip()
-    if mode == 'cpu':
-        print('ASURT will use CPU inference.', flush=True)
-        return None
-    if mode != 'cuda':
-        raise RuntimeError(f'Unexpected inference device result: {mode}')
+def provision_cuda(root, stack, *, verify_local):
     requirements = stack / 'bin/cuda-requirements.txt'
     checksum = digest(requirements)
     target = root / 'inference' / checksum
-    if not target.is_dir():
+    if target.is_dir():
+        print('Using the cached CUDA and cuDNN inference runtime.', flush=True)
+        return target
+    if verify_local:
         existing = reuse_local_cuda(root, requirements, checksum)
         if existing is not None:
             return existing
-        target.parent.mkdir(parents=True, exist_ok=True)
-        wheels = root / 'cache/cuda-wheels'
-        wheels.mkdir(parents=True, exist_ok=True)
-        pip = [sys.executable, '-m', 'pip', '--isolated', '--disable-pip-version-check', '--no-cache-dir']
-        locked_wheels = ['--only-binary=:all:', '--no-deps', '--require-hashes', '-r', requirements]
-        print('Installing the pinned CUDA and cuDNN inference runtime…', flush=True)
-        try:
-            subprocess.run([*pip, 'download', '--index-url', 'https://pypi.org/simple',
-                            '--timeout', '120', '--retries', '5',
-                            '--dest', wheels, '--find-links', wheels, *locked_wheels], check=True)
-        except subprocess.CalledProcessError as error:
-            raise RuntimeError('CUDA wheel download failed. Rerun the installer to reuse any completed downloads.') from error
-        with tempfile.TemporaryDirectory(dir=target.parent) as temp:
-            stage = Path(temp) / 'site'
-            subprocess.run([*pip, 'install', '--no-index', '--find-links', wheels,
-                            '--target', stage, *locked_wheels], check=True)
-            stage.rename(target)
-    else:
-        print('CUDA inference runtime is up to date.', flush=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    wheels = root / 'cache/cuda-wheels'
+    wheels.mkdir(parents=True, exist_ok=True)
+    pip = [sys.executable, '-m', 'pip', '--isolated', '--disable-pip-version-check', '--no-cache-dir']
+    locked_wheels = ['--only-binary=:all:', '--no-deps', '--require-hashes', '-r', requirements]
+    print('Installing the pinned CUDA and cuDNN inference runtime…', flush=True)
+    try:
+        subprocess.run([*pip, 'download', '--index-url', 'https://pypi.org/simple',
+                        '--timeout', '120', '--retries', '5',
+                        '--dest', wheels, '--find-links', wheels, *locked_wheels], check=True)
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError('CUDA wheel download failed. Rerun the installer to reuse any completed downloads.') from error
+    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        stage = Path(temp) / 'site'
+        subprocess.run([*pip, 'install', '--no-index', '--find-links', wheels,
+                        '--target', stage, *locked_wheels], check=True)
+        stage.rename(target)
     return target
+
+
+def prepare_inference(root, stack):
+    mode = subprocess.check_output([sys.executable, stack / 'bin/inference.py', 'detect'], text=True).strip()
+    if mode == 'cuda':
+        return provision_cuda(root, stack, verify_local=True)
+    if mode == 'cuda-pending':
+        try:
+            provision_cuda(root, stack, verify_local=False)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f'Could not cache the optional CUDA runtime: {error}', file=sys.stderr, flush=True)
+        print('ASURT will use CPU inference while CUDA is unavailable. Check for updates again after repairing the driver.',
+              flush=True)
+    elif mode == 'cpu':
+        print('ASURT will use CPU inference.', flush=True)
+    else:
+        raise RuntimeError(f'Unexpected inference device result: {mode}')
+    return None
 
 
 def sensor_trace_config(data):
@@ -1193,6 +1206,57 @@ def migrate_legacy_mpc(root, installation):
     print(f"Updated the legacy MPC registration. Backed up the previous settings to {backup}.")
 
 
+def migrate_legacy_zed(root, installation):
+    """Switch a known incompatible ASURT workspace build to the calibrated bundle."""
+    package = "asurt_zed2i_sim"
+    installed = Path(f"install/{package}/lib/python3.10/site-packages/{package}/node.py")
+    bundled = installation / "Simulation/Systems/Perception/Workspace/autonomy_integration" / installed
+    if not bundled.is_file() or b"ADSDV_MOUNT_PITCH_DEG" not in bundled.read_bytes():
+        return
+    config = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "asurt"
+    settings = config / "module-sources.json"
+    if not settings.is_file():
+        return
+    builds = root / "workspace/build" / package
+    with (config / "modules.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        sources = read_json(str(settings))
+        if not isinstance(sources, dict):
+            return
+        changed = []
+        for name, entry in list(sources.items()):
+            if not isinstance(entry, dict) or entry.get("bundled_id", name) != "zed2i":
+                continue
+            if not isinstance(entry.get("binary"), str) or entry.get("github") or entry.get("zip"):
+                continue
+            executable = Path(entry["binary"])
+            if not executable.is_relative_to(builds):
+                continue
+            parts = executable.relative_to(builds).parts
+            if parts[1:] != ("install", package, "lib", package, "zed2i_sim_node") or not parts[0].startswith("build."):
+                continue
+            build = builds / parts[0]
+            node = build / installed
+            if not node.is_file():
+                node = build / "build" / package / package / "node.py"
+            if not node.is_file() or b"Nonzero mount orientation requires calibrated TF extrinsics" not in node.read_bytes():
+                continue
+            entry.pop("binary")
+            entry.pop("setup", None)
+            if not entry:
+                del sources[name]
+            changed.append(name)
+        if changed:
+            backup = settings.with_name(f"module-sources.before-zed-{time.time_ns()}.json")
+            shutil.copy2(settings, backup)
+            with tempfile.TemporaryDirectory(dir=config) as temporary:
+                staged = Path(temporary) / settings.name
+                staged.write_text(json.dumps(sources, indent=2) + "\n", encoding="utf-8")
+                staged.chmod(settings.stat().st_mode & 0o777)
+                staged.replace(settings)
+            print(f"Selected the calibrated bundled ZED for {', '.join(changed)}. Previous settings: {backup}.", flush=True)
+
+
 def linux_shortcuts(root):
     applications = Path.home() / ".local/share/applications"
     desktop = Path(subprocess.check_output(["xdg-user-dir", "DESKTOP"], text=True).strip())
@@ -1327,6 +1391,7 @@ def main():
         if args.standalone:
             install_standalone(args, root, manifest)
             return
+        print(f"Preparing ASURT {args.tag}. Cached files will be reused where they match.", flush=True)
         runtime_asset = manifest["runtime"][args.platform]
         stack_asset = manifest["stack"]
         runtime_root = args.windows_root.resolve() if args.windows_root else root
@@ -1365,6 +1430,7 @@ def main():
         print("Updating the editable workspace…", flush=True)
         seed_workspace(root, stack, installation)
         migrate_legacy_mpc(root, installation)
+        migrate_legacy_zed(root, installation)
         current = root / "current"
         previous = current.resolve() if current.is_symlink() else None
         activate(installation, current)
@@ -1386,7 +1452,7 @@ def main():
             linux_shortcuts(root)
         elif args.platform == "windows" and wsl_runtime and not args.fixture:
             novnc_shortcuts(root)
-    print(f"ASURT is ready at {root}.")
+    print(f"ASURT {args.tag} is active at {root}.")
     print(f"Open ASURT Workspace: {root / 'workspace'}")
     print("  Modules/   ROS packages, parameters, and launch scripts")
     print("  tools/     System Manager, RViz configurations, and other desktop tools")

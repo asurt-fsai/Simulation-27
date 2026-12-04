@@ -10,6 +10,9 @@ param(
     [switch]$SkipFirewall
 )
 $ErrorActionPreference='Stop'
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+    throw 'Run Install-ASURT.sh on Ubuntu. Install-ASURT.ps1 starts from the Windows host.'
+}
 if ($WithWslg -and $NativeOnly) { throw 'Choose either -WithWslg or -NativeOnly.' }
 if (!$Manifest -and $Repository -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') {
     throw 'Supply the GitHub owner and project with -Repository OWNER/REPO.'

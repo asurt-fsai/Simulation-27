@@ -230,11 +230,13 @@ def check_updates(state, *, branch=None, strict=False):
     return (latest, maps, cuda) if latest or maps or cuda else None
 
 
-def updater_command(root, branch, *, add_wslg):
+def updater_command(root, branch, *, add_wslg, release_tag=None):
     command = ["/bin/bash", str(root / "bin/asurt"), "exec", "/usr/bin/python3", str(Path(__file__).resolve())]
     command.append("--reopen-manager")
     if branch:
         command.extend(("--channel", branch))
+    if release_tag:
+        command.extend(("--release-tag", release_tag))
     if add_wslg:
         command.append("--add-wslg")
     return command
@@ -323,11 +325,11 @@ def linux_terminal(command, state, *, novnc=False):
     raise RuntimeError(f"The installer did not open an interactive terminal. See {log}.")
 
 
-def launch_terminal(root, platform, branch=None, *, add_wslg=False):
+def launch_terminal(root, platform, branch=None, *, add_wslg=False, release_tag=None):
     installer = "Install-ASURT.ps1" if platform == "windows" else "Install-ASURT.sh"
     if not (root / "bin" / installer).is_file():
         raise RuntimeError(f"The bundled {installer} is missing.")
-    command = updater_command(root, branch, add_wslg=add_wslg)
+    command = updater_command(root, branch, add_wslg=add_wslg, release_tag=release_tag)
     novnc = platform == "windows" and os.environ.get("DISPLAY") in (":1", ":1.0")
     if novnc:
         command.append("--novnc-manager")
@@ -406,7 +408,7 @@ def open_channel_settings(parent, *, check_now=False):
             else:
                 release, maps, cuda = updates
                 if (_event is None or (cuda and not (release or maps))) and not messagebox.askyesno(
-                        "ASURT updates available", update_details(*updates), parent=window):
+                        update_title(release, maps), update_details(*updates), parent=window):
                     status.set(f"Updates available on {label}.")
                     return
                 status.set("Opening the installer terminal…")
@@ -415,7 +417,8 @@ def open_channel_settings(parent, *, check_now=False):
 
                 def open_terminal():
                     try:
-                        launch_terminal(Path(os.environ["ASURT_ROOT"]), installed["platform"], branch)
+                        launch_terminal(Path(os.environ["ASURT_ROOT"]), installed["platform"], branch,
+                                        release_tag=release)
                     except (OSError, KeyError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
                         result.put(error)
                     else:
@@ -432,7 +435,7 @@ def open_channel_settings(parent, *, check_now=False):
                     if error:
                         status.set(f"Could not start the installer: {error}")
                     else:
-                        status.set(f"Installing the {label} update in the terminal.")
+                        status.set(f"Installing {release} in the terminal." if release else "Configuring ASURT in the terminal.")
 
                 Thread(target=open_terminal, daemon=True).start()
                 window.after(100, report_terminal)
@@ -447,6 +450,12 @@ def open_channel_settings(parent, *, check_now=False):
         window.after_idle(check)
 
 
+def update_title(release, maps):
+    if release:
+        return "ASURT release available"
+    return "ASURT map packs available" if maps else "Enable ASURT GPU inference"
+
+
 def update_details(release, maps, cuda):
     details = [f"New ASURT release {release}"] if release else []
     if maps:
@@ -455,6 +464,8 @@ def update_details(release, maps, cuda):
             details.append(f"Plus {len(maps)-8} more maps")
     if cuda:
         details.append("CUDA is available. The installer can enable GPU inference for the ZED camera and deep-learning planner.")
+    if not release:
+        details.append("The installer will reuse your current simulator build.")
     details.append("Run the installer now? ASURT will close its simulator and tools and open the installer in a terminal.")
     return "\n\n".join(details)
 
@@ -467,10 +478,10 @@ def prompt(release, maps, cuda):
     root.withdraw()
     root.attributes("-topmost", True)
     try:
-        if not messagebox.askyesno("ASURT updates available", update_details(release, maps, cuda), parent=root):
+        if not messagebox.askyesno(update_title(release, maps), update_details(release, maps, cuda), parent=root):
             return False
         try:
-            launch_terminal(Path(os.environ["ASURT_ROOT"]), os.environ["ASURT_PROFILE"])
+            launch_terminal(Path(os.environ["ASURT_ROOT"]), os.environ["ASURT_PROFILE"], release_tag=release)
         except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
             messagebox.showerror("Could not open the installer", str(error), parent=root)
             return False
@@ -509,10 +520,19 @@ def run_manager(command):
         return manager.wait()
 
 
-def installer_command(root, state, installed, branch=None, *, add_wslg=False):
+def installer_command(root, state, installed, branch=None, *, add_wslg=False, release_tag=None):
     repo = installed["repository"]
     branch = branch or selected_branch(state, installed)
     catalog = installed.get("catalog")
+    manifest = None
+    if release_tag and repo.casefold() == PRODUCTION_REPOSITORY.casefold():
+        if TEST_VERSION.fullmatch(release_tag):
+            branch = "testing"
+        elif VERSION.fullmatch(release_tag):
+            branch = "main"
+        else:
+            raise ValueError("Invalid ASURT release tag.")
+        manifest = f"https://github.com/{repo}/releases/download/{release_tag}/asurt-release.json"
     if installed["platform"] == "windows":
         def native_path(path):
             return subprocess.check_output(["wslpath", "-w", str(path)], text=True, timeout=8).strip()
@@ -524,17 +544,22 @@ def installer_command(root, state, installed, branch=None, *, add_wslg=False):
         command.append("-WithWslg" if add_wslg or wslg.is_dir() else "-NativeOnly")
         if catalog:
             command.extend(("-Catalog", catalog if catalog.startswith("https://") else native_path(catalog)))
+        if manifest:
+            command.extend(("-Manifest", manifest))
         return command
     command = ["/bin/bash", str(root / "bin/Install-ASURT.sh"), "--root", str(state.parent),
                "--repository", repo, "--branch", branch, "--maps", "all"]
     if catalog:
         command.extend(("--catalog", catalog))
+    if manifest:
+        command.extend(("--manifest", manifest))
     return command
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--channel", choices=CHANNELS)
+    parser.add_argument("--release-tag")
     parser.add_argument("--add-wslg", action="store_true")
     parser.add_argument("--reopen-manager", action="store_true")
     parser.add_argument("--novnc-manager", action="store_true")
@@ -556,7 +581,8 @@ def main():
             raise RuntimeError("ASURT release information is missing. Run your installer once.")
         if args.add_wslg and installed["platform"] != "windows":
             raise ValueError("WSLg is available on Windows.")
-        command = installer_command(root, state, installed, args.channel, add_wslg=args.add_wslg)
+        command = installer_command(root, state, installed, args.channel, add_wslg=args.add_wslg,
+                                    release_tag=args.release_tag)
         print("Closing the ASURT simulator and tools before updating…", flush=True)
         stop_for_update()
         print("Starting the ASURT installer…", flush=True)
