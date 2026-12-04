@@ -438,6 +438,8 @@ def seed_workspace(root, stack, installation):
     retire_seeded_modules(workspace, stack, known, config / "module-sources.json")
     current = root / "current"
     prior = current.resolve()
+    refreshing = prior != installation
+    backup_root = workspace / ".asurt-backups" / str(time.time_ns())
     previous = None
     if current.is_symlink() and not known and prior != installation:
         prefix = prior.name.split("-")[1:2]
@@ -459,12 +461,14 @@ def seed_workspace(root, stack, installation):
             location = file.relative_to(stack)
             key = location.as_posix()
             target = workspace / location
+            managed = refreshing and (location.is_relative_to(SYSTEMS / "Perception")
+                                      or location.is_relative_to("Simulation/CARLA"))
             raw = file.read_bytes()
             if file.suffix in TEXT_TYPES:
                 raw = raw.replace(b"@ASURT_ROOT@", os.fsencode(current))
             stock = hashlib.sha256(raw).hexdigest()
             previous_seed = known.get(key)
-            if stock == previous_seed and target.is_file() and key != "tools/Control Center/control_center.py":
+            if stock == previous_seed and target.is_file() and not managed and key != "tools/Control Center/control_center.py":
                 updated[key] = stock
                 continue
             existing = digest(target) if target.is_file() else None
@@ -483,7 +487,12 @@ def seed_workspace(root, stack, installation):
             if existing == stock:
                 updated[key] = stock
                 continue
-            if existing is None or existing == previous_seed:
+            if managed and existing is not None and existing != previous_seed:
+                backup = backup_root / location
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target, backup)
+                print(f"Updated bundled file {location}. Previous copy: {backup}.")
+            if managed or existing is None or existing == previous_seed:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 temporary = target.with_name(target.name + ".asurt-next")
                 temporary.write_bytes(raw)
@@ -1206,55 +1215,50 @@ def migrate_legacy_mpc(root, installation):
     print(f"Updated the legacy MPC registration. Backed up the previous settings to {backup}.")
 
 
-def migrate_legacy_zed(root, installation):
-    """Switch a known incompatible ASURT workspace build to the calibrated bundle."""
-    package = "asurt_zed2i_sim"
-    installed = Path(f"install/{package}/lib/python3.10/site-packages/{package}/node.py")
-    bundled = installation / "Simulation/Systems/Perception/Workspace/autonomy_integration" / installed
-    if not bundled.is_file() or b"ADSDV_MOUNT_PITCH_DEG" not in bundled.read_bytes():
+def select_bundled_perception(stack):
+    """Install the release's sensor builds and settings without changing team modules."""
+    registry = stack / "tools/RViz/modules.conf"
+    if not registry.is_file():
         return
+    sensors = {fields[0] for line in registry.read_text().splitlines() if not line.startswith("#")
+               if len(fields := line.split("|")) == 8 and fields[5] == "Perception" and fields[7] in ("on", "off")}
     config = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "asurt"
     settings = config / "module-sources.json"
     if not settings.is_file():
         return
-    builds = root / "workspace/build" / package
     with (config / "modules.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        sources = read_json(str(settings))
+        try:
+            sources = read_json(str(settings))
+        except (OSError, ValueError):
+            return
         if not isinstance(sources, dict):
             return
         changed = []
         for name, entry in list(sources.items()):
-            if not isinstance(entry, dict) or entry.get("bundled_id", name) != "zed2i":
+            if not isinstance(entry, dict):
                 continue
-            if not isinstance(entry.get("binary"), str) or entry.get("github") or entry.get("zip"):
+            stock_id = entry.get("bundled_id", name)
+            if not isinstance(stock_id, str) or stock_id not in sensors:
                 continue
-            executable = Path(entry["binary"])
-            if not executable.is_relative_to(builds):
+            selected = {key: entry[key] for key in ("bundled_id", "hidden", "input_settings") if key in entry}
+            if selected == entry:
                 continue
-            parts = executable.relative_to(builds).parts
-            if parts[1:] != ("install", package, "lib", package, "zed2i_sim_node") or not parts[0].startswith("build."):
-                continue
-            build = builds / parts[0]
-            node = build / installed
-            if not node.is_file():
-                node = build / "build" / package / package / "node.py"
-            if not node.is_file() or b"Nonzero mount orientation requires calibrated TF extrinsics" not in node.read_bytes():
-                continue
-            entry.pop("binary")
-            entry.pop("setup", None)
-            if not entry:
+            if selected:
+                sources[name] = selected
+            else:
                 del sources[name]
             changed.append(name)
         if changed:
-            backup = settings.with_name(f"module-sources.before-zed-{time.time_ns()}.json")
+            backup = settings.with_name(f"module-sources.before-sensors-{time.time_ns()}.json")
             shutil.copy2(settings, backup)
             with tempfile.TemporaryDirectory(dir=config) as temporary:
                 staged = Path(temporary) / settings.name
                 staged.write_text(json.dumps(sources, indent=2) + "\n", encoding="utf-8")
                 staged.chmod(settings.stat().st_mode & 0o777)
                 staged.replace(settings)
-            print(f"Selected the calibrated bundled ZED for {', '.join(changed)}. Previous settings: {backup}.", flush=True)
+            print(f"Selected the release's bundled sensor builds for {', '.join(changed)}. Previous settings: {backup}.",
+                  flush=True)
 
 
 def linux_shortcuts(root):
@@ -1430,9 +1434,10 @@ def main():
         print("Updating the editable workspace…", flush=True)
         seed_workspace(root, stack, installation)
         migrate_legacy_mpc(root, installation)
-        migrate_legacy_zed(root, installation)
         current = root / "current"
         previous = current.resolve() if current.is_symlink() else None
+        if previous != installation:
+            select_bundled_perception(stack)
         activate(installation, current)
         record_release(root / "state", args, manifest)
         if previous and previous != installation:

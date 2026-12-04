@@ -39,7 +39,7 @@ Use **System Manager → Tools → ROS Bags** to record selected live topics int
 
 Use **System Manager → Module Settings → Check for updates** to check the selected channel from an open System Manager. Updates are installed after you accept the prompt.
 System Manager distinguishes a new release, optional maps, and CUDA recovery. The installer names the release it is preparing and confirms when it becomes active. It reuses matching downloads and applies the selected release's workspace update.
-System Manager opens from the installed release and shows its version in the title. After a successful in-app update, it reopens on the new release. The editable workspace keeps local tool files, and module settings retain your selections.
+System Manager opens from the installed release and shows its version in the title. After a successful in-app update, it reopens on the new release. A new release refreshes bundled perception and CARLA workspace files and selects the shipped sensor builds and launch settings. The installer saves replaced workspace edits under `.asurt-backups` and backs up the prior sensor registrations. Sensor switches and ROS input remaps are retained, along with local builds for team control, planning, SLAM and other custom modules.
 
 Choose **Release** or **Testing** in the update dialog to install the latest build on that channel, in either direction. On older builds without the channel picker, run the current installer with `--branch main` or `--branch testing` on Ubuntu. On Windows use `-Branch main` or `-Branch testing`.
 

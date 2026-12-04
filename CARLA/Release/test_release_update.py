@@ -426,35 +426,57 @@ class ReleaseUpdateTest(unittest.TestCase):
         self.assertEqual(windows[-2:], ["-Manifest", expected])
         self.assertEqual(windows[windows.index("-Branch") + 1], "testing")
 
-    def test_upgrade_selects_bundled_zed_for_known_obsolete_workspace_build(self):
-        package = "asurt_zed2i_sim"
-        installed = Path(f"install/{package}/lib/python3.10/site-packages/{package}/node.py")
-        bundle = self.root / "installed"
-        node = bundle / "Simulation/Systems/Perception/Workspace/autonomy_integration" / installed
-        node.parent.mkdir(parents=True)
-        node.write_text("ADSDV_MOUNT_PITCH_DEG = -15")
-        build = self.root / "workspace/build" / package / "build.old"
-        local_node = build / "build" / package / package / "node.py"
-        local_node.parent.mkdir(parents=True)
-        local_node.write_text('raise ValueError("Nonzero mount orientation requires calibrated TF extrinsics")')
-        entry = {"binary": str(build / f"install/{package}/lib/{package}/zed2i_sim_node"),
-                 "setup": str(build / "install/local_setup.bash"), "arguments": ["--ros-args"]}
-        imported = dict(entry, zip={"source": "imported"}, bundled_id="zed2i")
+    def test_upgrade_selects_released_sensors_and_preserves_team_modules(self):
+        stack = self.root / "stack"
+        registry = stack / "tools/RViz/modules.conf"
+        registry.parent.mkdir(parents=True)
+        registry.write_text("zed2i|node|launcher|/objects|-|Perception|ZED|on\n"
+                            "velodyne|node|launcher|/points|-|Perception|Velodyne|on\n"
+                            "slam_lidar|node|launcher|/odom|-|SLAM|LiDAR SLAM|off\n")
+        entry = {"binary": "/opt/local-sensor", "setup": "/opt/setup.bash", "arguments": ["--ros-args"]}
+        remaps = {"topics": {"/points": "/other/points"}}
+        alias = dict(entry, zip={"source": "imported"}, bundled_id="velodyne", input_settings=remaps)
+        slam = dict(entry, binary="/opt/team-slam")
         settings = self.root / "xdg/asurt/module-sources.json"
         settings.parent.mkdir(parents=True)
-        before = {"zed2i": entry, "zed_import": imported, "external": {"binary": "/opt/zed"}}
+        before = {"zed2i": entry, "team_velodyne": alias, "slam_lidar": slam, "external": {"binary": "/opt/zed"}}
         settings.write_text(json.dumps(before))
         with patch.dict(os.environ, XDG_CONFIG_HOME=str(settings.parent.parent)):
-            asurt_update.migrate_legacy_zed(self.root, bundle)
-            asurt_update.migrate_legacy_zed(self.root, bundle)
+            asurt_update.select_bundled_perception(stack)
+            asurt_update.select_bundled_perception(stack)
         updated = json.loads(settings.read_text())
-        self.assertEqual(updated["zed2i"], {"arguments": ["--ros-args"]})
-        self.assertEqual(updated["zed_import"], imported)
+        self.assertNotIn("zed2i", updated)
+        self.assertEqual(updated["team_velodyne"], {"input_settings": remaps, "bundled_id": "velodyne"})
+        self.assertEqual(updated["slam_lidar"], slam)
         self.assertEqual(updated["external"], before["external"])
-        backups = list(settings.parent.glob("module-sources.before-zed-*.json"))
+        backups = list(settings.parent.glob("module-sources.before-sensors-*.json"))
         self.assertEqual(len(backups), 1)
         self.assertEqual(json.loads(backups[0].read_text()), before)
-        self.assertTrue(local_node.is_file())
+
+    def test_upgrade_refreshes_managed_workspace_files_with_backups(self):
+        stack, workspace, first, update = (self.root / name for name in ("stack", "workspace", "first", "update"))
+        sensor = Path("Simulation/Systems/Perception/Adapters/CARLA/test_sensor.py")
+        carla = Path("Simulation/CARLA/Launchers/map_packs.py")
+        planner = Path("Simulation/Systems/PathPlanning/Modules/test_planner.py")
+        for name in (sensor, carla, planner):
+            (stack / name).parent.mkdir(parents=True, exist_ok=True)
+            (stack / name).write_text("original")
+        for installation in (first, update):
+            asurt_update.stage_installation(stack, installation, installation)
+        with patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root / "xdg")):
+            asurt_update.seed_workspace(self.root, stack, first)
+            (self.root / "current").symlink_to(first)
+            for name in (sensor, carla, planner):
+                (workspace / name).write_text("local")
+            (stack / planner).write_text("incoming")
+            asurt_update.seed_workspace(self.root, stack, update)
+        for name in (sensor, carla):
+            self.assertEqual((workspace / name).read_text(), "original")
+            backups = list((workspace / ".asurt-backups").glob(f"*/{name.as_posix()}"))
+            self.assertEqual(len(backups), 1)
+            self.assertEqual(backups[0].read_text(), "local")
+        self.assertEqual((workspace / planner).read_text(), "local")
+        self.assertEqual((workspace / ".asurt-updates" / planner).read_text(), "incoming")
 
     def test_powershell_can_be_resolved_without_windows_path_entries(self):
         executable = self.root / "powershell.exe"
