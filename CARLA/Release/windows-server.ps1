@@ -14,10 +14,19 @@ if ($Action -eq 'start') {
     }
     $section='[/Script/EngineSettings.GameMapsSettings]'
     $defaults="-ini:Engine:${section}:GameDefaultMap=$Map,${section}:ServerDefaultMap=$Map"
-    # The Windows runtime's tagged skeletal meshes share their parent's render
-    # data. Keep deferred component updates on the game thread during rebuilds.
-    $renderUpdates='-ini:Engine:[ConsoleVariables]:AllowAsyncRenderThreadUpdates=0'
-    $arguments=@($Map,$defaults,$renderUpdates,'-RenderOffScreen','-quality-level=Low','-unattended','-nosplash','-nosound',
+    # Load the render settings from a dedicated user config so the Windows
+    # Shipping build applies them before creating any tagged mesh proxies.
+    $userDir=Join-Path $env:LOCALAPPDATA 'ASURT/NativeCARLA'
+    $engineIni=Join-Path $userDir 'Saved/Config/WindowsNoEditor/Engine.ini'
+    if (!(Test-Path -LiteralPath $engineIni)) {
+        New-Item -ItemType Directory -Path (Split-Path -Parent $engineIni) -Force | Out-Null
+        Set-Content -LiteralPath $engineIni -Encoding Ascii -Value @(
+            '[ConsoleVariables]',
+            'AllowAsyncRenderThreadUpdates=0',
+            'AllowAsyncRenderThreadUpdatesDuringGamethreadUpdates=0'
+        )
+    }
+    $arguments=@($Map,$defaults,('-UserDir="{0}"' -f $userDir),'-RenderOffScreen','-quality-level=Low','-unattended','-nosplash','-nosound',
                  '-carla-rpc-port=2100','-carla-streaming-port=2101','-carla-secondary-port=2102')
     $process=Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory (Split-Path -Parent $exe) -WindowStyle Hidden -PassThru
     "$($process.Id):$($process.StartTime.ToUniversalTime().Ticks)"
