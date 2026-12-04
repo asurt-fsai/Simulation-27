@@ -18,7 +18,11 @@ The release installers default to `asurt-fsai/Simulation-27` and use public HTTP
 
 If a CUDA-capable NVIDIA GPU is available, the installer downloads a pinned CUDA 12.8 and cuDNN 9.8 runtime plus ONNX Runtime GPU. Both YOLO26 and the deep-learning planner use CUDA. The installer runs both models and verifies that operators ran on the GPU. The first GPU installation downloads about 1.94 GB of additional wheels. Reruns reuse the installed CUDA runtime while the requirements stay the same. An existing local CUDA runtime can also be reused when the previous installation has matching requirements, the expected ONNX Runtime version, and both models pass GPU verification. If a wheel download fails, rerun the installer to reuse completed downloads.
 
-Install a compatible NVIDIA host driver before running GPU inference. Windows users install the Windows driver so WSL2 can access the GPU. If no CUDA device is available or the driver probe reports a compatibility error (803 or 804), the installer verifies both CPU models before activating the update. Rerun the installer after repairing the driver to re-enable CUDA. GPU model validation still has to pass when the driver is usable. [NVIDIA CUDA on WSL](https://docs.nvidia.com/cuda/wsl-user-guide/index.html) · [CUDA driver error reference](https://docs.nvidia.com/cuda/cuda-driver-api/cuda_driver_api/group__CUDA__TYPES.html)
+Install a compatible NVIDIA host driver before running GPU inference. Windows users install the Windows driver so WSL2 can access the GPU. If no CUDA device is available or the driver probe reports a compatibility error (803 or 804), the installer verifies both CPU models before activating the update. GPU model validation still has to pass when the driver is usable. [NVIDIA CUDA on WSL](https://docs.nvidia.com/cuda/wsl-user-guide/index.html) · [CUDA driver error reference](https://docs.nvidia.com/cuda/cuda-driver-api/cuda_driver_api/group__CUDA__TYPES.html)
+
+System Manager checks for CUDA again when it checks for updates after a CPU
+installation. When CUDA becomes available, it offers to run the installer
+and enable GPU inference even on the current release.
 
 After `nvidia-smi` works again, stop the simulator and restore a cached ASURT
 CUDA runtime with `~/.local/share/asurt/current/bin/asurt restore-cuda`.
