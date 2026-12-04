@@ -11,7 +11,7 @@ describes the earlier twin-motor four-wheel-drive design.
 | Motor | 55.7 N·m peak at the shaft, 4,000 rpm, 0.01 kg·m² rotating inertia |
 | Reduction | 3.5:1, yielding about 195 N·m peak axle torque before losses |
 | Power | 5 kW electrical traction limit. The piecewise torque map follows the HiL curve with a 4.5 kW shaft ceiling and an assumed 90% efficiency |
-| Geometry | 1.530 m reference wheelbase, 1.200 m reference front track, 325 kg derived from the HiL body, carriers and wheels |
+| Geometry | 1.530 m wheelbase, 1.200 m track front and rear, 2.815 m length, 1.430 m width, and 325 kg derived from the HiL body, carriers and wheels |
 | Rolling radius | 0.25837 m from Toyo R888R 225/45R13 at 616 rev/km. The 515 mm CAD circle defines the sensor packaging envelope |
 | Speed | 4,000 ÷ 3.5 gives 1,143 wheel rpm and a gearing-only ceiling of about 111 km/h. The bridge limits requested speed to 108 km/h |
 | Ideal launch | 195 N·m ÷ 0.25837 m is about 755 N total at the rear contact patches, or 2.32 m/s² at 325 kg before losses and slip |
@@ -53,11 +53,20 @@ historical 17 kW assumption is excluded from the 2026 curve.
 
 The stereo pair uses the ZED 2 reference layout with a 120 mm baseline and
 15° downward pitch. The pitch is reflected in the rendered sensor poses,
-static TF and cone projection. The nominal horizontal offsets follow the
-CARLA housing. The CAD assembly height of 0.737 m gives a 0.227 m camera
-offset above the settled CARLA actor origin on FlatAsphalt. The CAD sightline
-meets the ground about 2.75 m ahead. Factory
-intrinsics, lens-center offsets and the PCAN-GPS vertical lever arm require
-measurements on the loan car.
+static TF and cone projection. The 2026 STEP camera reference lies on the
+vehicle centreline, about 1.30 m behind the nose tip and 0.58 m behind the
+front axle. Its nominal height is 0.737 m above the road. On FlatAsphalt,
+the road is at world Z ≈ 0.50 m and the settled actor origin is at Z ≈
+0.51 m. The configured attachment offset is therefore 0.727 m above the
+actor origin. The CAD sightline meets the ground about 2.75 m ahead.
+Factory intrinsics and the PCAN-GPS lever arm require loan-car measurements.
 [ADS-DV CAD](https://github.com/FS-AI/FS-AI_ADS-DV_CAD#side-view) ·
 [PCAN-GPS location](https://github.com/FS-AI/FS-AI_Compute/issues/1#issuecomment-1697430151)
+
+The simulator's Velodyne represents a team-mounted sensor. The shared
+ADS-DV carries the stereo camera as standard. The 2026 CAD defines a team
+sensor plate 100 mm above the internal chassis, with four M6 mounting points
+and a 5 mm maximum plate thickness. It also identifies the restricted
+700 × 500 mm front zone and the rulebook surface envelope.
+[Sensor mounting requirements](https://github.com/FS-AI/FS-AI_ADS-DV_CAD#mounting-requirements-updated-for-2026) ·
+[Organizer sensor clarification](https://github.com/FS-AI/FS-AI_Compute/issues/1#issuecomment-1219208038)

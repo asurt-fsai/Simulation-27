@@ -29,7 +29,7 @@ from zed_msgs.msg import Object, ObjectsStamped
 from .detection import CONE_LABEL_IDS, detect_stereo, draw_overlay
 from .clock_alignment import ClockOffsetCalibrator
 from .legacy_motion import LegacyMotion
-from .optics import Calibration
+from .optics import ADSDV_MOUNT_PITCH_DEG, Calibration
 from .overlay_sync import next_overlay_frame
 from .stereo_sync import StereoSynchronizer
 from .tracking import ConeTracker
@@ -92,7 +92,7 @@ class Zed2iStereoNode(Node):
             "baseline_m": reference_cal.baseline_m,
             "mount_x_m": reference_cal.mount_x,
             "mount_y_m": reference_cal.mount_y,
-            "mount_z_m": reference_cal.mount_z, "mount_pitch_deg": 0.0,
+            "mount_z_m": reference_cal.mount_z, "mount_pitch_deg": ADSDV_MOUNT_PITCH_DEG,
             "mount_yaw_deg": 0.0, "publish_rate_hz": 10.0,
             "enable_weather_effects": True, "glare_scale": 0.8,
             "droplets_scale": 0.75, "noise_std": 1.5,

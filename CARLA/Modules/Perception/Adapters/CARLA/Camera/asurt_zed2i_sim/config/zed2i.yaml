@@ -10,12 +10,12 @@ zed2i_stereo_node:
     image_height: 360
     horizontal_fov_deg: 110.0
     baseline_m: 0.120
-    # Longitudinal and lateral offsets follow the CARLA housing (ROS +Y left).
-    mount_x_m: 0.4561834931
-    mount_y_m: 0.0208417531
-    # CAD camera assembly height 0.7373 m minus the settled actor origin on
-    # FlatAsphalt (0.5100 m above ground).
-    mount_z_m: 0.2273
+    # 2026 CAD camera matched to the cooked FSAI chassis by the front axle
+    # and vehicle centreline. CARLA's actor origin is slightly right of it.
+    mount_x_m: 0.484
+    mount_y_m: 0.037
+    # Actor-relative height. The settled actor is ~0.010 m above FlatAsphalt.
+    mount_z_m: 0.727
     # CARLA uses negative pitch for downward tilt.
     mount_pitch_deg: -15.0
     mount_yaw_deg: 0.0

@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 from math import cos, isfinite, radians, sin, tan
 
+ADSDV_MOUNT_PITCH_DEG = -15.0
+
 
 @dataclass(frozen=True)
 class Calibration:
@@ -9,9 +11,9 @@ class Calibration:
     height: int = 360
     hfov_deg: float = 110.0
     baseline_m: float = 0.120
-    mount_x: float = 0.4561834931
-    mount_y: float = 0.0208417531
-    mount_z: float = 0.2273
+    mount_x: float = 0.484
+    mount_y: float = 0.037
+    mount_z: float = 0.727
     mount_pitch_deg: float = 0.0
     mount_yaw_deg: float = 0.0
 
