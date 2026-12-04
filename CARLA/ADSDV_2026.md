@@ -63,10 +63,16 @@ Factory intrinsics and the PCAN-GPS lever arm require loan-car measurements.
 [ADS-DV CAD](https://github.com/FS-AI/FS-AI_ADS-DV_CAD#side-view) ·
 [PCAN-GPS location](https://github.com/FS-AI/FS-AI_Compute/issues/1#issuecomment-1697430151)
 
-The simulator's Velodyne represents a team-mounted sensor. The shared
-ADS-DV carries the stereo camera as standard. The 2026 CAD defines a team
-sensor plate 100 mm above the internal chassis, with four M6 mounting points
-and a 5 mm maximum plate thickness. It also identifies the restricted
-700 × 500 mm front zone and the rulebook surface envelope.
+The shared ADS-DV carries the stereo camera as standard. The simulator's
+VLP-16 and VLP-32C profiles represent a team mount at the centre of the 2026
+CAD example plate. The CAD plate top is about 0.462 m above the road. Each
+Puck's measurement origin is about 37 mm above its base, placing the scan
+origin about 0.499 m above the road at CARLA actor-relative
+`(0.774, 0.037, 0.489)` m in ROS forward, left and up coordinates.
+The 2026 CAD defines the plate 100 mm above the internal chassis, with four M6
+mounting points and a 5 mm maximum plate thickness. It also identifies the
+restricted 700 × 500 mm front zone and the rulebook surface envelope.
 [Sensor mounting requirements](https://github.com/FS-AI/FS-AI_ADS-DV_CAD#mounting-requirements-updated-for-2026) ·
-[Organizer sensor clarification](https://github.com/FS-AI/FS-AI_Compute/issues/1#issuecomment-1219208038)
+[Organizer sensor clarification](https://github.com/FS-AI/FS-AI_Compute/issues/1#issuecomment-1219208038) ·
+[VLP-16 coordinate system](https://data.ouster.io/downloads/velodyne/user-manual/vlp-16-user-manual-revf.pdf#page=58) ·
+[VLP-32C coordinate system](https://data.ouster.io/downloads/velodyne/user-manual/vlp-32c-revd-user-manual.pdf#page=57)

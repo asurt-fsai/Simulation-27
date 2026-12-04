@@ -56,10 +56,12 @@ def copy_changed_files(reference, overlay, bridge_binary=None):
         if path.parts == builder.BRIDGE_CONFIG.parts and status in ("A", "M"):
             builder.copy(builder.REPOSITORY / path, overlay / builder.BRIDGE / "config" / path.name)
             continue
-        if path.as_posix() == ("CARLA/Modules/Perception/Workspace/autonomy_integration/"
-                               "run_camera.sh") and status in ("A", "M"):
-            builder.copy(builder.REPOSITORY / path, overlay / builder.PERCEPTION_WORKSPACE / path.name)
-            continue
+        perception_workspace = PurePosixPath("CARLA/Modules/Perception/Workspace/autonomy_integration")
+        if path.is_relative_to(perception_workspace) and status in ("A", "M"):
+            relative = path.relative_to(perception_workspace)
+            if relative.as_posix() in ("run_camera.sh", "README.md", "scripts/check_perception_contract.py"):
+                builder.copy(builder.REPOSITORY / path, overlay / builder.PERCEPTION_WORKSPACE / relative)
+                continue
         if (path.is_relative_to(bridge_source) and status in ("A", "M") and bridge_binary
                 and path.relative_to(bridge_source).parts[0] in ("CMakeLists.txt", "include", "src", "tests")):
             builder.copy(builder.REPOSITORY / path, overlay / builder.BRIDGE.joinpath(*path.parts[3:]))
@@ -76,7 +78,7 @@ def copy_changed_files(reference, overlay, bridge_binary=None):
                 and status in ("A", "M")):
             package = path.parts[6]
             relative = PurePosixPath(*path.parts[7:])
-            if package == "asurt_zed2i_sim" and relative.as_posix() in ("package.xml", "config/zed2i.yaml"):
+            if relative.as_posix() in builder.PYTHON_ADAPTER_METADATA[package]:
                 builder.copy_python_adapter_metadata(package, relative, overlay)
                 continue
             supported = path.name in ("node.py", "weather.py") or (

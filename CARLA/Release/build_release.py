@@ -41,6 +41,10 @@ PYTHON_ADAPTERS = {
     "asurt_zed2i_sim": "Camera",
     "asurt_velodyne_sim": "LiDAR",
 }
+PYTHON_ADAPTER_METADATA = {
+    "asurt_zed2i_sim": ("package.xml", "config/zed2i.yaml"),
+    "asurt_velodyne_sim": ("config/vlp16.yaml", "config/vlp32c.yaml"),
+}
 DRIVING_SOURCE = Path("CARLA/Simulator/Bridge/src/ros_apps/carla_telemetry/carla_telemetry/manual_control.py")
 BRIDGE = Path("Simulation/CARLA/Bridge/Carla_ASU_Bridge")
 BRIDGE_CONFIG = Path("CARLA/Simulator/Bridge/config/carla_interface_config.yaml")
@@ -392,8 +396,9 @@ def build_stack(args, output, workspace):
             copy_python_adapter_file(package, name, stack)
     for name in ("legacy_motion.py", "optics.py"):
         copy_python_adapter_file("asurt_zed2i_sim", name, stack)
-    for name in ("package.xml", "config/zed2i.yaml"):
-        copy_python_adapter_metadata("asurt_zed2i_sim", name, stack)
+    for package, files in PYTHON_ADAPTER_METADATA.items():
+        for name in files:
+            copy_python_adapter_metadata(package, name, stack)
     copy_driving_window(stack)
     common = Path(OVERLAYS[0]) / "src"
     for package in ("asurt_msgs", "tf_helper"):

@@ -37,6 +37,11 @@ EXPECTED_TOPICS = {
     '/zed/zed_node/obj_det/objects': (ObjectsStamped, 'base_link'),
     '/perception_landmarks': (LandmarkArray, 'base_link'),
 }
+MOUNTS = {
+    'velodyne': ((.774, .037, .489), 0.0),
+    'zed_left_camera_frame': ((.484, .097, .727), -15.0),
+    'zed_right_camera_frame': ((.484, -.023, .727), -15.0),
+}
 
 
 def carla_module():
@@ -61,7 +66,9 @@ def validate_actors(world, error):
     heroes = [a for a in actors if a.type_id == 'vehicle.vehicle.asurt_fsai'
               and a.attributes.get('role_name') == 'hero']
     cone_colors = [color for actor in actors if (color := course_cone_color(actor))]
-    lidar = [a for a in actors if a.type_id.startswith('sensor.lidar.')]
+    lidar = [a for a in actors if a.type_id == 'sensor.lidar.ray_cast' and (
+        a.attributes.get('role_name') == 'asurt_velodyne_vlp16' or
+        a.attributes.get('role_name', '').startswith('asurt_vlp32c_bank_'))]
     eyes = {side: [a for a in actors if a.type_id == 'sensor.camera.rgb'
                    and a.attributes.get('role_name') == f'asurt_zed2i_sim_{side}']
             for side in ('left', 'right')}
@@ -69,8 +76,8 @@ def validate_actors(world, error):
         error(f'Expected one FSAI hero, found {len(heroes)}')
     if len(cone_colors) != 100:
         error(f'Expected 100 physical cones, found {len(cone_colors)}')
-    if len(lidar) != 1:
-        error(f'Expected one ray-cast LiDAR, found {len(lidar)}')
+    if sum(a.attributes.get('role_name') == 'asurt_velodyne_vlp16' for a in lidar) != 1:
+        error('Expected one logical Velodyne LiDAR')
     if len(eyes['left']) != 1 or len(eyes['right']) != 1:
         error(f'Expected one camera per eye, found {[(s, len(v)) for s, v in eyes.items()]}')
     settings = world.get_settings()
@@ -81,27 +88,30 @@ def validate_actors(world, error):
                 'lidar_count': len(lidar), 'eye_counts': {s: len(v) for s, v in eyes.items()}}
     hero = heroes[0]
     world_from_hero = np.asarray(hero.get_transform().get_inverse_matrix())
-    expected = {
-        'velodyne': ([0.37553552, -0.01003163, 0.69655180], lidar),
-        'zed_left': ([0.45618349, -0.08084175, 0.73042095], eyes['left']),
-        'zed_right': ([0.45618349, 0.03915825, 0.73042095], eyes['right']),
-    }
+    sensors = {f'velodyne_{index}': (sensor, 'velodyne') for index, sensor in enumerate(lidar)}
+    for eye, found in eyes.items():
+        if len(found) == 1:
+            frame = f'zed_{eye}_camera_frame'
+            sensors[frame] = (found[0], frame)
     mounts = {}
-    for name, (reference, found) in expected.items():
-        if len(found) != 1:
-            continue
-        sensor = found[0]
+    for name, (sensor, frame) in sensors.items():
+        (x, y, z), pitch = MOUNTS[frame]
         transform = sensor.get_transform()
         point = np.r_[as_xyz(transform), [1.0]]
         local = (world_from_hero @ point)[:3].astype(float).tolist()
-        discrepancy = float(np.linalg.norm(np.subtract(local, reference)))
+        discrepancy = float(np.linalg.norm(np.subtract(local, [x, -y, z])))
+        local_forward = (world_from_hero @ np.asarray(transform.get_matrix()))[:3, 0]
+        local_pitch = math.degrees(math.atan2(local_forward[2], math.hypot(*local_forward[:2])))
         mounts[name] = {'actor_id': sensor.id, 'local_carla_xyz': [round(v, 5) for v in local],
+                        'local_pitch_deg': round(local_pitch, 3),
                         'deviation_m': round(discrepancy, 5),
                         'parent': sensor.parent.id if sensor.parent else None}
         if sensor.parent is None or sensor.parent.id != hero.id:
             error(f'{name} does not attach to the existing hero')
         if discrepancy > 0.005:
             error(f'{name} mounting error is {discrepancy:.3f}m')
+        if abs(local_pitch - pitch) > 0.1:
+            error(f'{name} mounting pitch is {local_pitch:.2f}° (expected {pitch:.2f}°)')
     return {
         'hero_id': hero.id,
         'cone_count': len(cone_colors),
@@ -201,20 +211,18 @@ class TopicAudit(Node):
             error('Too few /clock samples')
         elif any(b < a for a, b in zip(self.clock, self.clock[1:])):
             error('/clock time moved backwards')
-        expected_tf = {
-            'velodyne': ('base_link', .37553552, .01003163, .6965518),
-            'zed_left_camera_frame': ('base_link', .45618349, .08084175, .73042095),
-            'zed_right_camera_frame': ('base_link', .45618349, -.03915825, .73042095),
-        }
         tf_result = {}
-        for child, expected in expected_tf.items():
+        for child, (position, pitch) in MOUNTS.items():
             variants = self.transforms[child]
             if len(variants) != 1:
                 error(f'TF child {child}: expected one static transform, found {len(variants)}')
             else:
                 actual = next(iter(variants))
-                if actual[0] != expected[0] or np.linalg.norm(
-                        np.array(actual[1:4]) - np.array(expected[1:])) > .005:
+                half_pitch = math.radians(-pitch) / 2.0
+                orientation = (0.0, math.sin(half_pitch), 0.0, math.cos(half_pitch))
+                if (actual[0] != 'base_link'
+                        or np.linalg.norm(np.subtract(actual[1:4], position)) > .005
+                        or abs(np.dot(actual[4:], orientation)) < .99999):
                     error(f'TF child {child}: incorrect transform {actual}')
             tf_result[child] = [list(v) for v in sorted(variants)]
         return {'topics': result, 'tf_static': tf_result}

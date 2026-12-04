@@ -80,8 +80,7 @@ class VelodyneSimNode(Node):
         super().__init__("asurt_velodyne_sim_node")
         defaults = {
             "host": "127.0.0.1", "port": 2000, "role_name": "hero",
-            "mount_x_m": 0.3755355179, "mount_y_m": 0.0100316303,
-            "mount_z_m": 0.6965517998,
+            "mount_x_m": 0.774, "mount_y_m": 0.037, "mount_z_m": 0.489,
             "frame_id": "velodyne", "base_frame_id": "base_link",
             "topic": "/velodyne_points",
             "model": "vlp32c",
