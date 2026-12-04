@@ -28,7 +28,7 @@ def box_iou(a, b):
 
 def decode_detections(rows, class_names, original_shape, confidence, limit=32,
                       model_width=640, model_height=640):
-    """Decode the verified YOLO26 end-to-end Nx6 output to original pixels."""
+    """Map scored XYXY boxes to original pixels and suppress same-class duplicates."""
     height, width = original_shape[:2]
     scale = min(model_width / width, model_height / height)
     resized_w = round(width * scale)
@@ -62,6 +62,18 @@ def decode_detections(rows, class_names, original_shape, confidence, limit=32,
         if len(found) >= limit:
             break
     return found
+
+
+def standard_detection_rows(prediction, confidence):
+    """Convert standard YOLO26 XYWH boxes and class scores to scored XYXY rows."""
+    boxes = prediction[:4].T
+    classes = prediction[4:]
+    class_ids = classes.argmax(axis=0)
+    scores = classes[class_ids, np.arange(class_ids.size)]
+    keep = scores >= confidence
+    centers = boxes[keep, :2]
+    half_sizes = boxes[keep, 2:] * .5
+    return np.column_stack((centers - half_sizes, centers + half_sizes, scores[keep], class_ids[keep]))
 
 
 def right_epipolar_match(left, left_gray, right_gray, baseline_m, threshold=.72):
@@ -125,16 +137,19 @@ class Yolo26Stereo:
         outputs = self.session.get_outputs()
         if len(inputs) != 1 or inputs[0].shape != [1, 3, 640, 640]:
             raise ValueError("YOLO26 requires one fixed 1x3x640x640 input")
-        if len(outputs) != 1 or outputs[0].shape != [1, 300, 6]:
-            raise ValueError("Expected YOLO26 end-to-end 1x300x6 output")
+        metadata = self.session.get_modelmeta().custom_metadata_map
+        formats = {"True": [1, 300, 6], "False": [1, 9, 8400]}
+        end_to_end = metadata.get("end2end")
+        if len(outputs) != 1 or outputs[0].shape != formats.get(end_to_end):
+            raise ValueError("Expected YOLO26 end-to-end 1x300x6 or standard 1x9x8400 output")
+        self.end_to_end = end_to_end == "True"
         self.input_name = inputs[0].name
         self.output_name = outputs[0].name
-        metadata = self.session.get_modelmeta().custom_metadata_map
         names = ast.literal_eval(metadata["names"])
         self.class_names = {int(k): str(v) for k, v in names.items()}
         expected = {0: "yellow", 1: "blue", 2: "orange",
                     3: "large_orange", 4: "unknown"}
-        if self.class_names != expected or metadata.get("end2end") != "True":
+        if self.class_names != expected:
             raise ValueError(f"Unrecognized YOLO26 FSOCO export metadata: {metadata}")
 
     @staticmethod
@@ -154,6 +169,8 @@ class Yolo26Stereo:
         blob = self.preprocess(image)
         prediction = self.session.run([self.output_name],
                                       {self.input_name: blob})[0][0]
+        if not self.end_to_end:
+            prediction = standard_detection_rows(prediction, self.confidence)
         prediction = prediction[np.argsort(-prediction[:, 4])]
         return decode_detections(prediction, self.class_names, image.shape,
                                  self.confidence, self.max_detections)

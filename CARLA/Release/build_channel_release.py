@@ -89,11 +89,11 @@ def copy_changed_files(reference, overlay, bridge_binary=None):
                 continue
             supported = path.name in ("node.py", "weather.py") or (
                 package == "asurt_velodyne_sim" and path.name in ("scan.py", "ultra_puck.py")) or (
-                package == "asurt_zed2i_sim" and path.name in ("legacy_motion.py", "optics.py"))
+                package == "asurt_zed2i_sim" and path.name in ("legacy_motion.py", "optics.py", "yolo26.py"))
             if len(relative.parts) == 2 and relative.parts[0] == package and supported:
                 builder.copy_python_adapter_file(package, path.name, overlay)
                 continue
-            if (len(relative.parts) == 2 and relative.parts[0] == "tests"
+            if (len(relative.parts) == 2 and relative.parts[0] in ("test", "tests")
                     and path.name.startswith("test_") and path.suffix == ".py"):
                 builder.copy(builder.REPOSITORY / path, overlay / builder.PERCEPTION / path.relative_to("CARLA/Modules/Perception"))
                 continue

@@ -394,7 +394,7 @@ def build_stack(args, output, workspace):
     for package in PYTHON_ADAPTERS:
         for name in ("node.py", "weather.py"):
             copy_python_adapter_file(package, name, stack)
-    for name in ("legacy_motion.py", "optics.py"):
+    for name in ("legacy_motion.py", "optics.py", "yolo26.py"):
         copy_python_adapter_file("asurt_zed2i_sim", name, stack)
     for package, files in PYTHON_ADAPTER_METADATA.items():
         for name in files:
