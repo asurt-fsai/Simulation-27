@@ -23,12 +23,17 @@ class ModuleSwitchTests(unittest.TestCase):
         self.assertEqual(module_inputs.topic_choices("/perception_landmarks", module_inputs.LANDMARKS,
                                                      {"/bag/local_cones": module_inputs.LANDMARKS}),
                          ("/bag/local_cones",))
-        paths = module_inputs.topic_choices("/path", module_inputs.PATH,
-                                          {module_inputs.PREVIEW_PATH: module_inputs.PATH,
-                                           "/asurt/control/reference_path": module_inputs.PATH}, controller=True)
+        internal = "/asurt/planner_output/planning/classical/path"
+        paths = module_inputs.topic_choices("/path", module_inputs.PATH, {
+            "/asurt/control/reference_path": module_inputs.PATH, internal: module_inputs.PATH,
+            **{topic: module_inputs.PATH for topic in module_inputs.CONTROLLER_PREVIEWS},
+        }, controller=True)
         self.assertIn("/planning/skidpad/path", paths)
-        self.assertNotIn(module_inputs.PREVIEW_PATH, paths)
         self.assertNotIn("/asurt/control/reference_path", paths)
+        self.assertNotIn(internal, paths)
+        self.assertTrue(module_inputs.CONTROLLER_PREVIEWS.isdisjoint(paths))
+        _, remaps = module_inputs.selections({"input_settings": {"topics": {"/path": internal}}})
+        self.assertEqual(remaps, {"/path": "/planning/classical/path"})
 
     def test_cone_source_switches_the_dependency_and_ros_parameter(self):
         def planner(mode, topics=None):

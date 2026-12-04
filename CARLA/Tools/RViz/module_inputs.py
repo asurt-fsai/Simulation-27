@@ -12,7 +12,10 @@ TOPIC = re.compile(r"/[a-zA-Z_][a-zA-Z0-9_]*(?:/[a-zA-Z_][a-zA-Z0-9_]*)*")
 PARAMETER = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
 CHOICE = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
 GRAPH_INTERNALS = {"/parameter_events", "/rosout", "/tf", "/tf_static"}
+PLANNER_OUTPUT_PREFIX = "/asurt/planner_output"
+MANAGED_TOPIC_PREFIXES = ("/asurt/control/", "/asurt/fs26/", PLANNER_OUTPUT_PREFIX + "/")
 PREVIEW_PATH = "/planning/deep_learning/raw_path"
+CONTROLLER_PREVIEWS = {PREVIEW_PATH, "/mpc/predicted_path", "/slam/path"}
 CONE_PLANNERS = {"planning_classical", "planning_acceleration", "planning_skidpad", "planning_deep_learning"}
 CONE_MODES = {"input_source": {
     "label": "Cone source",
@@ -76,6 +79,10 @@ BUILTIN_TOPICS.update({
 })
 
 
+def public_input_topic(topic):
+    return topic.removeprefix(PLANNER_OUTPUT_PREFIX) if topic.startswith(PLANNER_OUTPUT_PREFIX + "/") else topic
+
+
 def topic_choices(source, kind, publishers, *, outputs=(), controller=False):
     """Offer topics with a compatible type, including bundled publishers while offline."""
     sources = dict(BUILTIN_PUBLISHERS, **publishers)
@@ -87,8 +94,8 @@ def topic_choices(source, kind, publishers, *, outputs=(), controller=False):
     compatible = (
         topic for topic, offered_type in sources.items()
         if offered_type == kind and topic != source and topic not in outputs and topic not in GRAPH_INTERNALS
-        and not topic.startswith(("/asurt/control/", "/asurt/fs26/"))
-        and not (controller and topic == PREVIEW_PATH)
+        and not topic.startswith(MANAGED_TOPIC_PREFIXES)
+        and not (controller and topic in CONTROLLER_PREVIEWS)
         and (not frame or LANDMARK_FRAMES.get(topic, frame) == frame)
     )
     return tuple(sorted(compatible, key=lambda topic: (topic not in publishers, topic)))
@@ -142,16 +149,19 @@ def selections(settings, stock=None):
     for parameter, choice in parameters.items():
         if not isinstance(choice, str) or parameter not in modes or choice not in modes[parameter]["choices"]:
             raise ValueError(f"Choose a supported input mode for {parameter}.")
+    remaps = {}
     for source, target in topics.items():
         if not isinstance(target, str) or not TOPIC.fullmatch(source) or not TOPIC.fullmatch(target):
             raise ValueError("Input topic overrides require absolute ROS topic names.")
         if source == settings.get("topic") or source == settings.get("drive_topic"):
             raise ValueError(f"{source} is a module output. Choose a subscription to remap.")
-        if source.startswith(("/asurt/control/", "/asurt/fs26/")) or target.startswith(("/asurt/control/", "/asurt/fs26/")):
+        target = public_input_topic(target)
+        if source.startswith(MANAGED_TOPIC_PREFIXES) or target.startswith(MANAGED_TOPIC_PREFIXES):
             raise ValueError("Choose a public ROS topic for the module input.")
         if target == PREVIEW_PATH and (settings.get("drive_topic") or str(settings.get("group", "")).casefold() == "control"):
             raise ValueError("Choose a validated path topic for the controller input.")
-    return parameters, topics
+        remaps[source] = target
+    return parameters, remaps
 
 
 def symbol(node):
@@ -376,7 +386,7 @@ def live_inputs(output, drive, domain, *, routed_drive=""):
                         subscriptions = {name: kinds[0] for name, kinds in node.get_subscriber_names_and_types_by_node(*owner)
                                          if len(kinds) == 1 and name not in GRAPH_INTERNALS
                                          and name not in owned_outputs
-                                         and not name.startswith(("/asurt/control/", "/asurt/fs26/"))}
+                                         and not name.startswith(MANAGED_TOPIC_PREFIXES)}
                     except NodeNameNonExistentError:
                         pass
             if time.monotonic() >= stop:
