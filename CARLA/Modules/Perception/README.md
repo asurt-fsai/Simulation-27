@@ -22,10 +22,11 @@ the bundled FSOCO model by default. Choose a model in **System Manager → Modul
 Settings → ZED 2i Stereo Camera → Detection model**, or set
 `ASURT_YOLO_MODEL_PATH` before launching from a shell. A model selected in
 System Manager takes precedence for the managed ZED. The detector expects a
-YOLO26 end-to-end FSOCO export with one `1 × 3 × 640 × 640` float input, one
-`1 × 300 × 6` detection output, and the class metadata `yellow`, `blue`,
-`orange`, `large_orange`, `unknown` in that order. System Manager checks the
-export and runs a CPU inference pass before saving the model path.
+YOLO26 FSOCO export with one `1 × 3 × 640 × 640` float input. It supports
+both the `1 × 300 × 6` end-to-end output and the `1 × 9 × 8400` standard
+output. Both use the class metadata `yellow`, `blue`, `orange`, `large_orange`,
+`unknown` in that order. System Manager checks the export and runs a CPU
+inference pass before saving the model path.
 Set `ASURT_VISION_BACKEND=hsv` to compare with HSV. The LiDAR source density
 uses `ASURT_VELODYNE_PROFILE` and the downstream algorithm uses
 `ASURT_LIDAR_PROFILE`. Restart the relevant module or simulator session to

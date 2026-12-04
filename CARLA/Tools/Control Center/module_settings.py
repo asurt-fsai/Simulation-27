@@ -87,7 +87,7 @@ class ModuleSettings:
         self.reset_model = ttk.Button(models, text="Use bundled model",
                                       command=lambda: self.save_model(self.selected, ""))
         self.reset_model.pack(side="left")
-        ttk.Label(self.model_tab, text="Choose an end-to-end FSOCO export compatible with the ZED detector.",
+        ttk.Label(self.model_tab, text="Choose a standard or end-to-end YOLO26 FSOCO export.",
                   wraplength=430).pack(anchor="w", pady=(8, 0))
         form.columnconfigure(0, weight=1)
         self.variables, self.entries, self.labels = {}, {}, {}

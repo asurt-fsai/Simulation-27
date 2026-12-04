@@ -10,7 +10,7 @@ from asurt_zed2i_sim.detection import (
 from asurt_zed2i_sim.optics import Calibration
 from asurt_zed2i_sim.tracking import ConeTracker
 from asurt_zed2i_sim.yolo26 import (
-    Yolo26Stereo, decode_detections, right_epipolar_match,
+    Yolo26Stereo, decode_detections, right_epipolar_match, standard_detection_rows,
 )
 
 
@@ -41,6 +41,21 @@ class TestYolo26(unittest.TestCase):
         self.assertEqual((actual[0].x, actual[0].y, actual[0].w, actual[0].h),
                          (100, 50, 40, 40))
         self.assertAlmostEqual(actual[0].confidence, 83, delta=.01)
+
+    def test_standard_export_converts_xywh_and_suppresses_duplicates(self):
+        anchors = np.array([
+            [120, 210, 40, 40, .1, .83, .12, .02, .06],
+            [122, 210, 40, 40, .1, .75, .12, .02, .06],
+            [120, 210, 40, 40, .1, .04, .12, .67, .06],
+            [220, 210, 20, 40, .1, .03, .12, .02, .91],
+            [290, 215, 20, 45, .18, .04, .12, .02, .06],
+        ], dtype=np.float32).T
+        rows = standard_detection_rows(anchors, .30)
+        actual = decode_detections(rows[np.argsort(-rows[:, 4])],
+                                   {0: "yellow", 1: "blue", 2: "orange", 3: "large_orange", 4: "unknown"},
+                                   (360, 640, 3), .30)
+        self.assertEqual([cone.color for cone in actual], ["blue", "large_orange"])
+        self.assertEqual((actual[0].x, actual[0].y, actual[0].w, actual[0].h), (100, 50, 40, 40))
 
     def test_large_orange_stereo_uses_505mm_height_and_retains_type(self):
         cal = Calibration()

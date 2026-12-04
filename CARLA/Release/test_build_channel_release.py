@@ -92,7 +92,8 @@ class ChannelReleaseTests(unittest.TestCase):
         adapter = Path("Adapters/CARLA/Camera") / package
         source = Path("CARLA/Modules/Perception") / adapter
         workspace = build_release.PERCEPTION_WORKSPACE
-        relative_files = [Path(package) / "legacy_motion.py", Path(package) / "optics.py", Path("package.xml"),
+        relative_files = [Path(package) / "legacy_motion.py", Path(package) / "optics.py",
+                          Path(package) / "yolo26.py", Path("package.xml"),
                           Path("config/zed2i.yaml")]
         changes = "".join(f"M\0{(source / path).as_posix()}\0" for path in relative_files)
         with tempfile.TemporaryDirectory() as temporary:
