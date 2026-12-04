@@ -1,6 +1,6 @@
 """CARLA stereo observer exposing legacy ASURT ZED ROS interfaces.
 
-Two CARLA RGB sensors represent the two lenses of one ZED 2i. The process
+Two CARLA RGB sensors represent the two lenses of one ZED stereo camera. The process
 NEVER ticks the world, creates a hero, edits weather, or sends driving commands.
 """
 from array import array as byte_array
@@ -112,14 +112,14 @@ class Zed2iStereoNode(Node):
         for name, value in defaults.items():
             self.declare_parameter(name, value)
         self.p = {k: self.get_parameter(k).value for k in defaults}
-        if self.p["mount_pitch_deg"] != 0.0 or self.p["mount_yaw_deg"] != 0.0:
-            raise ValueError("Nonzero mount orientation requires calibrated TF extrinsics")
         self.cal = Calibration(
             width=self.p["image_width"], height=self.p["image_height"],
             hfov_deg=self.p["horizontal_fov_deg"],
             baseline_m=self.p["baseline_m"],
             mount_x=self.p["mount_x_m"], mount_y=self.p["mount_y_m"],
             mount_z=self.p["mount_z_m"],
+            mount_pitch_deg=self.p["mount_pitch_deg"],
+            mount_yaw_deg=self.p["mount_yaw_deg"],
         )
         self.effects = WeatherEffects(
             enabled=self.p["enable_weather_effects"],
@@ -290,16 +290,18 @@ class Zed2iStereoNode(Node):
     def publish_tf(self):
         transforms = []
         qx, qy, qz, qw = optical_rotation()
-        for eye, sign in (("left", 1.0), ("right", -1.0)):
+        for eye in ("left", "right"):
             parent = f"zed_{eye}_camera_frame"
             t = TransformStamped()
             t.header.frame_id = "base_link"
             t.header.stamp = self.get_clock().now().to_msg()
             t.child_frame_id = parent
-            t.transform.translation.x = self.cal.mount_x
-            t.transform.translation.y = self.cal.mount_y + sign*self.cal.baseline_m/2
-            t.transform.translation.z = self.cal.mount_z
-            t.transform.rotation.w = 1.0
+            t.transform.translation.x, t.transform.translation.y, t.transform.translation.z = (
+                self.cal.eye_in_base_link(eye)
+            )
+            t.transform.rotation.x, t.transform.rotation.y, t.transform.rotation.z, t.transform.rotation.w = (
+                self.cal.body_rotation()
+            )
             transforms.append(t)
             optical = TransformStamped()
             optical.header = Header(stamp=t.header.stamp, frame_id=parent)
@@ -315,7 +317,7 @@ class Zed2iStereoNode(Node):
         library = self.world.get_blueprint_library()
         commands = []
         eye_order = []
-        for eye, sign in (("left", -1.0), ("right", 1.0)):
+        for eye in ("left", "right"):
             blueprint = library.find("sensor.camera.rgb")
             params = {
                 "image_size_x": str(self.cal.width),
@@ -336,7 +338,7 @@ class Zed2iStereoNode(Node):
                     blueprint.set_attribute(k, v)
             eye_order.append(eye)
             commands.append(self.carla.command.SpawnActor(
-                blueprint, self.camera_mount(sign), self.hero.id
+                blueprint, self.camera_mount(eye), self.hero.id
             ))
 
         # Two separate spawn_actor RPCs can land on different world ticks.
@@ -438,13 +440,12 @@ class Zed2iStereoNode(Node):
         except RuntimeError as exc:
             self.get_logger().warning(f"Weather/pose query failed: {exc}", throttle_duration_sec=10.0)
 
-    def camera_mount(self, sign):
+    def camera_mount(self, eye):
         # CARLA y right, ROS base_link y left. Cameras parallel & rectified.
+        x, y, z = self.cal.eye_in_base_link(eye)
         return self.carla.Transform(
-            self.carla.Location(x=self.cal.mount_x,
-                                y=-self.cal.mount_y + sign * self.cal.baseline_m / 2,
-                                z=self.cal.mount_z),
-            self.carla.Rotation(pitch=self.p["mount_pitch_deg"], yaw=self.p["mount_yaw_deg"]),
+            self.carla.Location(x=x, y=-y, z=z),
+            self.carla.Rotation(pitch=self.cal.mount_pitch_deg, yaw=self.cal.mount_yaw_deg),
         )
 
     def info_for(self, eye, stamp):

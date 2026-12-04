@@ -592,14 +592,15 @@ void CarlaROS2Backend::publish_battery(const BatteryState& b) {
   msg.design_capacity = b.capacity;
   msg.percentage = b.charge_fraction;
   msg.temperature = b.temperature;
-  msg.power_supply_status =
-      b.is_depleted
-          ? sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_NOT_CHARGING
-          : sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_DISCHARGING;
+  using BatteryMsg = sensor_msgs::msg::BatteryState;
+  msg.power_supply_status = b.is_charging ? BatteryMsg::POWER_SUPPLY_STATUS_CHARGING
+      : b.current < 0.0 && !b.is_depleted ? BatteryMsg::POWER_SUPPLY_STATUS_DISCHARGING
+      : BatteryMsg::POWER_SUPPLY_STATUS_NOT_CHARGING;
   msg.power_supply_health =
       sensor_msgs::msg::BatteryState::POWER_SUPPLY_HEALTH_GOOD;
-  msg.power_supply_technology =
-      sensor_msgs::msg::BatteryState::POWER_SUPPLY_TECHNOLOGY_LIPO;
+  // BatteryState in Humble has no lead-acid chemistry constant.
+  msg.power_supply_technology = b.lead_acid ? BatteryMsg::POWER_SUPPLY_TECHNOLOGY_UNKNOWN
+                                          : BatteryMsg::POWER_SUPPLY_TECHNOLOGY_LIPO;
   msg.present = true;
   battery_pub_->publish(msg);
 }
@@ -867,7 +868,7 @@ void CarlaROS2Backend::publish_steering_angles(double steer_deg) {
     } else {
       steer_FL = steer_FR = static_cast<float>(last_steering_deg_);
     }
-    steer_deg = (steer_FL + steer_FR) / 2.0;
+    steer_deg = bicycle_steering_deg(steer_FL, steer_FR);
   } else {
     steer_FL = steer_FR = static_cast<float>(steer_deg);
   }
@@ -1452,11 +1453,29 @@ void CarlaROS2Backend::publish_vehicle_feedback() {
     speed_pub_->publish(m);
   }
 
+  const double rpm = std::max(static_cast<double>(telem.engine_rpm), 0.0);
+  const auto& torque_curve = phys.torque_curve;
+  double shaft_power_w = 0.0;
+  if (!torque_curve.empty() && std::isfinite(rpm) && std::isfinite(telem.throttle)) {
+    auto next = std::upper_bound(torque_curve.begin(), torque_curve.end(), rpm,
+                                 [](double rpm, const auto& point) { return rpm < point.x; });
+    double torque = torque_curve.back().y;
+    if (next == torque_curve.begin()) {
+      torque = next->y;
+    } else if (next != torque_curve.end()) {
+      const auto& previous = *(next - 1);
+      torque = previous.y + (next->y - previous.y) * (rpm - previous.x) / (next->x - previous.x);
+    }
+    shaft_power_w = std::clamp(telem.throttle, 0.0f, 1.0f) *
+                    std::max(torque, 0.0) * rpm * (2.0 * M_PI / 60.0);
+  }
+  traction_shaft_power_w_.store(shaft_power_w);
+
   // Steering echo + joints (ROS sign = negated CARLA angle)
   float sFL = -rawFL, sFR = -rawFR, sRL = -rawRL, sRR = -rawRR;
   {
     std_msgs::msg::Float32 e;
-    e.data = static_cast<float>((sFL + sFR) / 2.0);
+    e.data = static_cast<float>(bicycle_steering_deg(sFL, sFR));
     steer_echo_pub_->publish(e);
   }
   {
@@ -1643,7 +1662,7 @@ void CarlaROS2Backend::apply_vehicle_control(double control_period_s) {
                                         full_brake_force, 0.0, 1.0)
                        : 0.0f;
       const double max_steer = std::max(max_steer_deg_, 1.0) * M_PI / 180.0;
-      const double target_steer = std::clamp(-commands.ackermann.steering_angle /
+      const double target_steer = std::clamp(-inner_steering_rad(commands.ackermann.steering_angle) /
                                                 max_steer, -1.0, 1.0);
       const double steer_rate = std::abs(commands.ackermann.steering_angle_velocity);
       if (steer_rate < 0.001) {
@@ -1679,7 +1698,7 @@ void CarlaROS2Backend::apply_vehicle_control(double control_period_s) {
     // not a counter-example: it feeds a CARLA-frame DDS message, not a
     // REP-103 one.
     carla::rpc::VehicleAckermannControl ack_ctrl;
-    ack_ctrl.steer = -commands.ackermann.steering_angle;
+    ack_ctrl.steer = -inner_steering_rad(commands.ackermann.steering_angle);
     ack_ctrl.steer_speed = commands.ackermann.steering_angle_velocity;
     ack_ctrl.speed = static_cast<float>(target_speed);
     ack_ctrl.acceleration = commands.ackermann.acceleration;
@@ -1773,7 +1792,8 @@ void CarlaROS2Backend::apply_vehicle_control(double control_period_s) {
       }
     }
     ctrl.steer = static_cast<float>(std::clamp(
-        -commands.steering_deg / std::max(max_steer_deg_, 1.0), -1.0, 1.0));
+        -inner_steering_rad(commands.steering_deg * M_PI / 180.0) /
+            (std::max(max_steer_deg_, 1.0) * M_PI / 180.0), -1.0, 1.0));
   }
   ctrl.steering_mode = steering_mode_;  // GetControl doesn't round-trip it
   t_rpc = PerfMonitor::tick();
@@ -1791,6 +1811,28 @@ void CarlaROS2Backend::apply_vehicle_control(double control_period_s) {
 }
 
 // Helpers
+
+double CarlaROS2Backend::inner_steering_rad(double bicycle_rad) const {
+  const double ratio = control_mode_.steer_track_ratio;
+  if (ratio == 0.0 || steering_mode_ != 1) return bicycle_rad;
+
+  // PhysX's FrontAckerman mode treats the command as the inner-wheel angle.
+  const double stop = max_steer_deg_ * M_PI / 180.0;
+  const double tan_stop = std::tan(stop);
+  const double tan_limit = tan_stop / (1.0 + ratio * tan_stop);
+  const double tan_bicycle = std::min(std::tan(std::min(std::abs(bicycle_rad), stop)), tan_limit);
+  return std::copysign(std::atan2(tan_bicycle, 1.0 - ratio * tan_bicycle), bicycle_rad);
+}
+
+double CarlaROS2Backend::bicycle_steering_deg(double left_deg, double right_deg) const {
+  const double ratio = control_mode_.steer_track_ratio;
+  if (ratio == 0.0 || steering_mode_ != 1) return (left_deg + right_deg) / 2.0;
+  const double left = std::tan(left_deg * M_PI / 180.0);
+  const double right = std::tan(right_deg * M_PI / 180.0);
+  const double tan_bicycle = (left / (1.0 + ratio * left) +
+                              right / (1.0 - ratio * right)) / 2.0;
+  return std::atan(tan_bicycle) * 180.0 / M_PI;
+}
 
 void CarlaROS2Backend::carla_rpy_to_ros_quaternion(double r, double p, double y,
                                                    double& qx, double& qy,

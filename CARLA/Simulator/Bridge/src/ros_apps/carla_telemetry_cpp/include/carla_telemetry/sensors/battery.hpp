@@ -1,6 +1,6 @@
 #pragma once
 
-#include <optional>
+#include <mutex>
 #include <string>
 
 #include "carla_telemetry/types.hpp"
@@ -20,14 +20,22 @@ class CarlaBattery {
                         bool start_draining = true,
                         bool enable_recharge = false,
                         double charging_time = 1.0, double update_rate = 10.0,
-                        double ambient_temperature = 25.0);
+                        double ambient_temperature = 25.0,
+                        double traction_efficiency = 1.0,
+                        double max_traction_power = 5000.0,
+                        bool lead_acid = false);
 
-  // Advance the battery model by dt seconds at the given speed.
-  BatteryState update(double speed_ms, double dt);
+  BatteryState update(double speed_ms, double dt, double shaft_power_w = 0.0);
 
-  const BatteryState& state() const { return state_; }
-  bool is_depleted() const { return is_depleted_; }
-  bool is_draining() const { return is_draining_; }
+  BatteryState state() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return state_;
+  }
+  bool is_depleted() const { return state().is_depleted; }
+  bool is_draining() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return is_draining_;
+  }
 
   void start_draining();
   void stop_draining();
@@ -42,6 +50,9 @@ class CarlaBattery {
   double base_power_load_, power_per_speed_;
   double charging_time_;
   std::string consumption_mode_;
+  double traction_efficiency_, max_traction_power_;
+  bool lead_acid_;
+  mutable std::mutex mutex_;
 
   double smoothed_current_ = 0.0;
   bool is_depleted_ = false;

@@ -1,6 +1,6 @@
 """Stereo pinhole calibration. Factory per-unit calibration supersedes defaults."""
 from dataclasses import dataclass
-from math import radians, tan
+from math import cos, isfinite, radians, sin, tan
 
 
 @dataclass(frozen=True)
@@ -11,13 +11,34 @@ class Calibration:
     baseline_m: float = 0.120
     mount_x: float = 0.4561834931
     mount_y: float = 0.0208417531
-    mount_z: float = 0.7304209471
+    mount_z: float = 0.2273
+    mount_pitch_deg: float = 0.0
+    mount_yaw_deg: float = 0.0
 
     def __post_init__(self):
         if not (self.width > 20 and self.height > 20 and 10 < self.hfov_deg < 170):
             raise ValueError("Invalid image dimensions or horizontal field of view")
         if not 0.02 < self.baseline_m < 0.5:
             raise ValueError("Invalid stereo baseline")
+        if not all(isfinite(v) for v in (self.mount_x, self.mount_y, self.mount_z,
+                                          self.mount_pitch_deg, self.mount_yaw_deg)):
+            raise ValueError("Invalid camera mount")
+
+    @property
+    def ros_angles(self):
+        # CARLA pitch is positive up and yaw is positive right.
+        return -radians(self.mount_pitch_deg), -radians(self.mount_yaw_deg)
+
+    def body_rotation(self):
+        pitch, yaw = self.ros_angles
+        sp, cp = sin(pitch / 2), cos(pitch / 2)
+        sy, cy = sin(yaw / 2), cos(yaw / 2)
+        return -sy * sp, cy * sp, sy * cp, cy * cp
+
+    def eye_in_base_link(self, eye):
+        _, yaw = self.ros_angles
+        side = self.baseline_m / 2 if eye == "left" else -self.baseline_m / 2
+        return self.mount_x - sin(yaw) * side, self.mount_y + cos(yaw) * side, self.mount_z
 
     @property
     def fx(self):
@@ -49,8 +70,11 @@ class Calibration:
         """Project a rectified left-eye pixel at estimated optical depth."""
         if not 0.35 <= depth <= 35.0:
             return None
-        return (
-            float(depth + self.mount_x),
-            float(self.mount_y + self.baseline_m / 2 - (u - self.cx) * depth / self.fx),
-            float(self.mount_z - (v - self.cy) * depth / self.fy),
-        )
+        left = -(u - self.cx) * depth / self.fx
+        up = -(v - self.cy) * depth / self.fy
+        pitch, yaw = self.ros_angles
+        forward = cos(pitch) * depth + sin(pitch) * up
+        x, y, z = self.eye_in_base_link("left")
+        return (float(x + cos(yaw) * forward - sin(yaw) * left),
+                float(y + sin(yaw) * forward + cos(yaw) * left),
+                float(z - sin(pitch) * depth + cos(pitch) * up))

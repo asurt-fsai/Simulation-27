@@ -81,7 +81,7 @@ def copy_changed_files(reference, overlay, bridge_binary=None):
                 continue
             supported = path.name in ("node.py", "weather.py") or (
                 package == "asurt_velodyne_sim" and path.name in ("scan.py", "ultra_puck.py")) or (
-                package == "asurt_zed2i_sim" and path.name == "legacy_motion.py")
+                package == "asurt_zed2i_sim" and path.name in ("legacy_motion.py", "optics.py"))
             if len(relative.parts) == 2 and relative.parts[0] == package and supported:
                 builder.copy_python_adapter_file(package, path.name, overlay)
                 continue
@@ -171,6 +171,7 @@ def main():
             builder.copy(args.output / name, overlay / "bin" / name)
         builder.copy(builder.REPOSITORY / "ROS_TOPICS.md", overlay / "tools/RViz/ROS_TOPIC_OVERVIEW.md")
         builder.relocate(overlay, builder.REPOSITORY)
+        patched_bridge = (overlay / builder.BRIDGE_EXECUTABLE).is_file()
         builder.pack_directory(overlay, patch)
     manifest["stack_patch"] = builder.item(patch)
     launch = "Simulation/CARLA/Launchers"
@@ -181,7 +182,7 @@ def main():
                 f"{launch}/windows-server.ps1", f"{launch}/windows-directx.ps1", f"{launch}/process_ownership.py",
                 "tools/RViz/modules.conf", "retired-modules.json", "libexec/asurt-fs26/control_pair",
                 "libexec/asurt-fs26/classical_goal"))
-    if args.bridge_binary:
+    if patched_bridge:
         binary = builder.BRIDGE_EXECUTABLE.as_posix()
         manifest["stack_patch"]["startup_files"].update(startup_checks(patch, (binary,)))
     (args.output / "asurt-release.json").write_text(json.dumps(manifest, indent=2) + "\n")

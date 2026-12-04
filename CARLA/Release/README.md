@@ -158,7 +158,10 @@ CARLA and ROS binaries. The workflow packages launcher, tool, and editable asset
 changes, including Python changes to the driving window and sensor adapters.
 For a bridge-only C++ update, rebuild the telemetry node against the released
 CARLA client and package it with `build_channel_release.py --bridge-binary`.
-The installer verifies the replacement executable against the manifest.
+Use the Testing workflow run number for the manually packaged prerelease. The
+installer verifies the replacement executable against the manifest. Later
+Testing pushes can reuse that patch while the bridge source, base stack and
+simulator runtimes match.
 Other compiled ROS updates require a full stack build. The Testing and Release
 catalogs share the published Silverstone Split ZIP. Merging source into `main`
 leaves production on Release until a stable release is published.

@@ -5,6 +5,7 @@ user-owned executable paths from the registry may receive a stop signal.
 """
 from dataclasses import dataclass, replace
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -33,6 +34,37 @@ MANUAL_PLANNERS = {"planning_goal_pose", "planning_track_goal"}
 PREVIEW_PATHS = {"/planning/deep_learning/raw_path"}
 CONTROL_REFERENCE_TOPIC = "/asurt/control/reference_path"
 CONTROL_COMMAND_TOPIC = "/asurt/control/controller_command"
+
+
+def mpc_model_arguments(binary, arguments):
+    executable = Path(binary)
+    if executable.parts[-3:] != ("lib", "mpc_controller", "mpc_controller_node"):
+        return ()
+    if any(arg == "--params-file" or arg.startswith("--params-file=")
+           or re.search(r"(?:^|:)model_path:=", arg) for arg in arguments):
+        return ()
+    original = executable.parents[2] / "share/mpc_controller/config/model.json"
+    try:
+        model = json.loads(original.read_text(encoding="utf-8"))
+        if not isinstance(model, dict) or model.get("wheelbase") != 1.575:
+            return ()
+        if b"model_path\0" not in executable.read_bytes():
+            return ()
+        model["wheelbase"] = 1.530
+        contents = (json.dumps(model, indent=2) + "\n").encode("utf-8")
+        cache = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "asurt/mpc"
+        target = cache / (hashlib.sha256(contents).hexdigest() + ".json")
+        if not target.is_file():
+            cache.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=cache, delete=False) as temporary:
+                temporary.write(contents)
+            try:
+                os.replace(temporary.name, target)
+            finally:
+                Path(temporary.name).unlink(missing_ok=True)
+        return ("--ros-args", "-p", f"model_path:={json.dumps(str(target))}", "--")
+    except (OSError, ValueError):
+        return ()
 
 
 @dataclass(frozen=True)
@@ -87,6 +119,8 @@ class Module:
         prefix = ["env", *environment] if environment else []
         if not self.local:
             return [*prefix, "bash", str(self.script), *arguments]
+        if self.drives_vehicle:
+            arguments += mpc_model_arguments(self.binary, arguments)
         if self.controller_relay:
             arguments = ("--ros-args", "-r", f"{self.planner_input_topic}:={CONTROL_REFERENCE_TOPIC}",
                          "-r", f"{self.drive_topic or '/drive'}:={CONTROL_COMMAND_TOPIC}", "--", *arguments)

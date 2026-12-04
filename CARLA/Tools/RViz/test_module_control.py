@@ -14,6 +14,24 @@ import slam_settings
 
 
 class ModuleSwitchTests(unittest.TestCase):
+    def test_mpc_uses_geometry_override_without_editing_the_installed_model(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(
+                os.environ, {"XDG_CACHE_HOME": temporary}):
+            root = Path(temporary)
+            executable = root / "lib/mpc_controller/mpc_controller_node"
+            executable.parent.mkdir(parents=True)
+            executable.write_bytes(b"model_path\0")
+            model = root / "share/mpc_controller/config/model.json"
+            model.parent.mkdir(parents=True)
+            model.write_text('{"wheelbase": 1.575, "dt": 0.05}')
+            args = mod.mpc_model_arguments(str(executable), ())
+            generated = Path(json.loads(args[2].removeprefix("model_path:=")))
+            self.assertEqual(json.loads(generated.read_text()), {"wheelbase": 1.53, "dt": 0.05})
+            self.assertEqual(json.loads(model.read_text())["wheelbase"], 1.575)
+            self.assertEqual(mod.mpc_model_arguments(str(executable), ("-p", "model_path:=custom")), ())
+            model.write_text('{"wheelbase": 1.6}')
+            self.assertEqual(mod.mpc_model_arguments(str(executable), ()), ())
+
     def test_topic_dropdowns_offer_bundled_and_live_compatible_publishers(self):
         publishers = {"/bag/points": module_inputs.CLOUD, "/bag/image": "sensor_msgs/msg/Image",
                       "/lidar/private_output": module_inputs.CLOUD}

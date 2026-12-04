@@ -390,7 +390,8 @@ def build_stack(args, output, workspace):
     for package in PYTHON_ADAPTERS:
         for name in ("node.py", "weather.py"):
             copy_python_adapter_file(package, name, stack)
-    copy_python_adapter_file("asurt_zed2i_sim", "legacy_motion.py", stack)
+    for name in ("legacy_motion.py", "optics.py"):
+        copy_python_adapter_file("asurt_zed2i_sim", name, stack)
     for name in ("package.xml", "config/zed2i.yaml"):
         copy_python_adapter_metadata("asurt_zed2i_sim", name, stack)
     copy_driving_window(stack)
