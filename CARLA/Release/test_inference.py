@@ -1,5 +1,9 @@
+import hashlib
 import io
 import os
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -38,3 +42,41 @@ class CudaDetectionTests(unittest.TestCase):
               patch.object(inference.ctypes, "CDLL", return_value=driver)):
             with self.assertRaisesRegex(RuntimeError, "error 802"):
                 inference.cuda_available()
+
+
+class RestoreCudaTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.data = Path(directory.name)
+        self.root = self.data / "current"
+        self.state = self.data / "state"
+        (self.root / "bin").mkdir(parents=True)
+        requirements = b"onnxruntime-gpu==1.22.0\n"
+        (self.root / "bin/cuda-requirements.txt").write_bytes(requirements)
+        self.cuda = self.data / "inference" / hashlib.sha256(requirements).hexdigest()
+        (self.cuda / "onnxruntime").mkdir(parents=True)
+
+    @patch.object(inference, "cuda_available", return_value=True)
+    @patch.object(inference.subprocess, "run")
+    def test_activates_cached_runtime_after_both_models_verify(self, run, _available):
+        inference.restore_cuda(self.root, self.state, self.data)
+        self.assertEqual((self.state / "inference-cuda").resolve(), self.cuda)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.kwargs["env"]["ASURT_RELEASE_CUDA_ROOT"], str(self.cuda))
+        self.assertEqual(run.call_args.kwargs["env"]["ASURT_EXPECT_INFERENCE_BACKEND"], "cuda")
+
+    @patch.object(inference, "cuda_available", return_value=True)
+    @patch.object(inference.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "verify"))
+    def test_failed_validation_keeps_cpu_selected(self, _run, _available):
+        with self.assertRaises(subprocess.CalledProcessError):
+            inference.restore_cuda(self.root, self.state, self.data)
+        self.assertFalse((self.state / "inference-cuda").is_symlink())
+
+    @patch.object(inference, "cuda_available", return_value=False)
+    @patch.object(inference.subprocess, "run")
+    def test_unavailable_host_driver_leaves_cpu_selected(self, run, _available):
+        with self.assertRaisesRegex(RuntimeError, "CUDA is unavailable"):
+            inference.restore_cuda(self.root, self.state, self.data)
+        self.assertFalse((self.state / "inference-cuda").is_symlink())
+        run.assert_not_called()

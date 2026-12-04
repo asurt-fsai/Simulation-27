@@ -64,6 +64,9 @@ launch="$root/Simulation/CARLA/Launchers"
 if [[ "$action" == exec ]]; then
     exec "$@"
 fi
+if [[ "$action" == restore-cuda ]]; then
+    exec /usr/bin/python3 "$root/bin/inference.py" restore-cuda --data-root "$data_root"
+fi
 if [[ "$action" == mcp ]]; then
     exec /usr/bin/python3 "$root/libexec/asurt-mcp/server.py" "$@"
 fi

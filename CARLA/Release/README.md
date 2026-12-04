@@ -20,6 +20,13 @@ If a CUDA-capable NVIDIA GPU is available, the installer downloads a pinned CUDA
 
 Install a compatible NVIDIA host driver before running GPU inference. Windows users install the Windows driver so WSL2 can access the GPU. If no CUDA device is available or the driver probe reports a compatibility error (803 or 804), the installer verifies both CPU models before activating the update. Rerun the installer after repairing the driver to re-enable CUDA. GPU model validation still has to pass when the driver is usable. [NVIDIA CUDA on WSL](https://docs.nvidia.com/cuda/wsl-user-guide/index.html) · [CUDA driver error reference](https://docs.nvidia.com/cuda/cuda-driver-api/cuda_driver_api/group__CUDA__TYPES.html)
 
+After `nvidia-smi` works again, stop the simulator and restore a cached ASURT
+CUDA runtime with `~/.local/share/asurt/current/bin/asurt restore-cuda`.
+ASURT switches back to GPU inference once both models pass validation. If
+the matching runtime is missing from the cache, rerun the installer to
+provision it. Rebooting Ubuntu after an NVIDIA package update loads the
+new kernel module. [Ubuntu NVIDIA driver troubleshooting](https://ubuntu.com/server/docs/how-to/graphics/install-nvidia-drivers/)
+
 Mission and controller modules remain opt-in. Use **ASURT CARLA System Manager** for module switches and **ASURT CARLA Map Packs** for map loading.
 
 **Trackdraw** opens from System Manager with the simulator stopped. **Track Importer** and **Weather Editor** become available when the driving session is ready. A failed optional sensor or perception module is reported in System Manager while the driving session stays available. The packaged launcher uses Ubuntu's matching NumPy, OpenCV, SciPy, and ROS libraries even if the caller has a separate Python environment.

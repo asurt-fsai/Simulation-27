@@ -2,6 +2,8 @@
 
 import argparse
 import ctypes
+import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -98,11 +100,51 @@ def verify(root, backend):
                 print(f'{label}: CPU inference verified.', flush=True)
 
 
+def restore_cuda(root, state, data_root):
+    """Reactivate the verified ASURT runtime after the host driver is working."""
+    log = state / "log/carla"
+    log.mkdir(parents=True, exist_ok=True)
+    with (log / "session.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("Stop the ASURT simulator before restoring GPU inference.") from None
+        if not cuda_available():
+            raise RuntimeError("CUDA is unavailable. Repair the NVIDIA driver and check nvidia-smi before retrying.")
+
+        key = hashlib.sha256((root / "bin/cuda-requirements.txt").read_bytes()).hexdigest()
+        cuda = data_root / "inference" / key
+        if not (cuda / "onnxruntime").is_dir():
+            raise RuntimeError("The matching CUDA runtime is missing. Rerun the ASURT installer to provision it.")
+        subprocess.run(
+            ["bash", root / "bin/asurt", "exec", sys.executable, root / "bin/inference.py", "verify"],
+            env=dict(os.environ, ASURT_RELEASE_CUDA_ROOT=str(cuda), ASURT_EXPECT_INFERENCE_BACKEND="cuda"),
+            check=True, timeout=90,
+        )
+        with tempfile.TemporaryDirectory(dir=state) as temporary:
+            link = Path(temporary) / "inference-cuda"
+            link.symlink_to(cuda, target_is_directory=True)
+            link.replace(state / "inference-cuda")
+    print("CUDA inference restored for the ZED camera and deep-learning planner.")
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('detect', 'verify'))
+    parser.add_argument('action', choices=('detect', 'verify', 'restore-cuda'))
+    parser.add_argument('--data-root', type=Path)
     args = parser.parse_args()
     if args.action == 'detect':
         print('cuda' if cuda_available() else 'cpu')
+    elif args.action == 'restore-cuda':
+        if args.data_root is None:
+            parser.error('restore-cuda requires --data-root')
+        try:
+            restore_cuda(Path(os.environ['ASURT_ROOT']), Path(os.environ['ASURT_STATE_ROOT']), args.data_root)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            parser.exit(1, f'ASURT CUDA recovery: {error}\n')
     else:
-        verify(Path(os.environ['ASURT_ROOT']), os.environ['ASURT_INFERENCE_BACKEND'])
+        backend = os.environ['ASURT_INFERENCE_BACKEND']
+        expected = os.environ.get('ASURT_EXPECT_INFERENCE_BACKEND', backend)
+        if backend != expected:
+            parser.exit(1, f'ASURT expected {expected} inference. The launcher selected {backend}.\n')
+        verify(Path(os.environ['ASURT_ROOT']), backend)
