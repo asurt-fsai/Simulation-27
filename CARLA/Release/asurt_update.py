@@ -575,7 +575,7 @@ runpy.run_path(verifier, run_name="__main__")
 def prepare_inference(root, stack):
     mode = subprocess.check_output([sys.executable, stack / 'bin/inference.py', 'detect'], text=True).strip()
     if mode == 'cpu':
-        print('No CUDA device is visible. ASURT will use CPU inference.', flush=True)
+        print('ASURT will use CPU inference.', flush=True)
         return None
     if mode != 'cuda':
         raise RuntimeError(f'Unexpected inference device result: {mode}')
@@ -737,7 +737,7 @@ def ensure_windows_directx(stack):
 def launcher_matches(installation, stack, *, relocated=True):
     launch = "Simulation/CARLA/Launchers"
     bridge = "Simulation/CARLA/Bridge/Carla_ASU_Bridge/install/carla_telemetry/lib/python3.10/site-packages/carla_telemetry"
-    paths = ("bin/asurt", f"{launch}/session.py", f"{launch}/world_selection.py", f"{launch}/weather_grip.py",
+    paths = ("bin/asurt", "bin/inference.py", f"{launch}/session.py", f"{launch}/world_selection.py", f"{launch}/weather_grip.py",
              f"{launch}/road_weather.py", f"{launch}/windows_interop.py", f"{launch}/windows-server.ps1",
              f"{launch}/windows-directx.ps1", f"{launch}/process_ownership.py",
              f"{launch}/ros-parity-env.sh", f"{launch}/release_update.py", f"{bridge}/manual_control.py")

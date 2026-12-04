@@ -7,7 +7,18 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
+
+
+def use_cpu_for_incompatible_driver(result):
+    # CUDA_ERROR_SYSTEM_DRIVER_MISMATCH / CUDA_ERROR_COMPAT_NOT_SUPPORTED_ON_DEVICE
+    if result not in (803, 804):
+        return False
+    print(f'CUDA driver compatibility check failed (error {result}). '
+          'Repair or update the NVIDIA driver to re-enable CUDA.',
+          file=sys.stderr, flush=True)
+    return True
 
 
 def nvidia_present():
@@ -35,6 +46,8 @@ def cuda_available():
             raise RuntimeError('An NVIDIA GPU was detected. Install or update its CUDA-capable host driver and rerun the installer.') from error
         return False
     result = driver.cuInit(0)
+    if use_cpu_for_incompatible_driver(result):
+        return False
     if result == 100:  # CUDA_ERROR_NO_DEVICE
         if not nvidia_present():
             return False
@@ -43,6 +56,8 @@ def cuda_available():
         raise RuntimeError(f'The CUDA host driver failed to initialize (error {result}). Update the driver and rerun.')
     count = ctypes.c_int()
     result = driver.cuDeviceGetCount(ctypes.byref(count))
+    if use_cpu_for_incompatible_driver(result):
+        return False
     if result != 0:
         raise RuntimeError(f'CUDA could not enumerate devices (error {result}).')
     return count.value > 0
