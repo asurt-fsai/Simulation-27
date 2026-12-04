@@ -50,6 +50,9 @@ def copy_changed_files(reference, overlay, bridge_binary=None):
         path = PurePosixPath(name)
         if path.as_posix() == "CARLA/Modules/FS-System-26.md":
             continue
+        if path.as_posix() == "CARLA/Release/inference.py" and status in ("A", "M"):
+            builder.copy(builder.REPOSITORY / path, overlay / "bin/inference.py")
+            continue
         if path.parts == builder.DRIVING_SOURCE.parts and status in ("A", "M"):
             builder.copy_driving_window(overlay)
             continue
@@ -173,7 +176,8 @@ def main():
             builder.copy(args.output / name, overlay / "bin" / name)
         builder.copy(builder.REPOSITORY / "ROS_TOPICS.md", overlay / "tools/RViz/ROS_TOPIC_OVERVIEW.md")
         builder.relocate(overlay, builder.REPOSITORY)
-        patched_bridge = (overlay / builder.BRIDGE_EXECUTABLE).is_file()
+        patched_startup = tuple(path for path in ("bin/inference.py", builder.BRIDGE_EXECUTABLE.as_posix())
+                                if (overlay / path).is_file())
         builder.pack_directory(overlay, patch)
     manifest["stack_patch"] = builder.item(patch)
     launch = "Simulation/CARLA/Launchers"
@@ -184,9 +188,8 @@ def main():
                 f"{launch}/windows-server.ps1", f"{launch}/windows-directx.ps1", f"{launch}/process_ownership.py",
                 "tools/RViz/modules.conf", "retired-modules.json", "libexec/asurt-fs26/control_pair",
                 "libexec/asurt-fs26/classical_goal"))
-    if patched_bridge:
-        binary = builder.BRIDGE_EXECUTABLE.as_posix()
-        manifest["stack_patch"]["startup_files"].update(startup_checks(patch, (binary,)))
+    if patched_startup:
+        manifest["stack_patch"]["startup_files"].update(startup_checks(patch, patched_startup))
     (args.output / "asurt-release.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 

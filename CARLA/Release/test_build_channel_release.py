@@ -9,6 +9,16 @@ import build_release
 
 
 class ChannelReleaseTests(unittest.TestCase):
+    def test_cuda_probe_is_included_in_channel_patches(self):
+        path = Path("CARLA/Release/inference.py")
+        changes = f"M\0{path.as_posix()}\0"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with patch.object(build_channel_release.subprocess, "check_output", return_value=changes):
+                build_channel_release.copy_changed_files("previous-release", root)
+            self.assertEqual((root / "bin/inference.py").read_bytes(),
+                             (build_release.REPOSITORY / path).read_bytes())
+
     def test_compiled_changes_require_the_rebuilt_bridge(self):
         package = build_release.BRIDGE_PACKAGE_SOURCE
         source = package / "src/ros2_backend.cpp"
