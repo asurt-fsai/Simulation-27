@@ -14,6 +14,16 @@ import slam_settings
 
 
 class ModuleSwitchTests(unittest.TestCase):
+    def test_bundled_controller_accepts_drive_output_and_explicit_output_enable(self):
+        base = next(module for module in mod.shipped_modules() if module.name == "control_fs26_simple")
+        entry = {"label": base.label, "group": base.group, "topic": base.topic,
+                 "drive_topic": "/control/acceleration/command", "edited": True,
+                 "arguments": ["--ros-args", "-p", "output_enabled:=true"]}
+        controller = next(m for m in mod.definitions({base.name: entry}) if m.name == base.name)
+        self.assertFalse(controller.local)
+        self.assertIn("output_enabled:=true", controller.command())
+        self.assertIn("/control/acceleration/command:=/drive", controller.command())
+
     def test_zed_detection_model_is_a_quoted_ros_parameter(self):
         selected = "/mnt/c/Users/Team/Models/my export.onnx"
         entries = mod.definitions({"zed2i": {"yolo_model_path": selected},

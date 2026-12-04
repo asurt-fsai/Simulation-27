@@ -1200,7 +1200,8 @@ def migrate_legacy_mpc(root, installation):
         disabled = read_json(str(switches)).get("enabled", {}).get("control_acceleration") is False
     except (OSError, ValueError, AttributeError):
         disabled = False
-    if (isinstance(acceleration, dict) and acceleration and not acceleration.get("binary")
+    if (isinstance(acceleration, dict) and acceleration
+            and not any(acceleration.get(key) for key in ("binary", "arguments", "drive_topic", "input_settings"))
             and disabled and registry.is_file()
             and not any(line.startswith("control_acceleration|") for line in registry.read_text().splitlines())
             and not any("control_acceleration" in str(entry.get("dependencies", "")).split(",")

@@ -117,9 +117,7 @@ class Module:
             arguments += ("--ros-args", *(flag for name, value in self.input_parameters
                                           for flag in ("-p", f"{name}:={json.dumps(value)}")), "--")
         prefix = ["env", *environment] if environment else []
-        if not self.local:
-            return [*prefix, "bash", str(self.script), *arguments]
-        if self.drives_vehicle:
+        if self.local and self.drives_vehicle:
             arguments += mpc_model_arguments(self.binary, arguments)
         if self.controller_relay:
             arguments = ("--ros-args", "-r", f"{self.planner_input_topic}:={CONTROL_REFERENCE_TOPIC}",
@@ -130,6 +128,8 @@ class Module:
             arguments = ("--ros-args", "-r", f"{self.planner_input_topic}:={self.planner_topic}", "--", *arguments)
         if not self.controller_relay and self.drive_topic and self.drive_topic != "/drive":
             arguments += ("--ros-args", "-r", f"{self.drive_topic}:=/drive")
+        if not self.local:
+            return [*prefix, "bash", str(self.script), *arguments]
         return [*prefix, "bash", str(HERE / "module-entry.sh"), self.setup, self.binary,
                 str(self.script or ""), *arguments]
 
@@ -236,8 +236,9 @@ def definitions(sources=None, *, validate=False):
         else:
             label, group, topic, depends = base.label, base.group, base.topic, base.dependencies
         drive_topic = settings.get("drive_topic", "").strip() or ("/drive" if override and topic == "/drive" else "")
-        if drive_topic and (not override or not re.fullmatch(r"/[a-zA-Z0-9_/]+", drive_topic)):
-            raise ValueError("The drive output requires a local executable and an absolute ROS topic.")
+        if drive_topic and ((not override and group.casefold() != "control")
+                            or not module_inputs.TOPIC.fullmatch(drive_topic)):
+            raise ValueError("Choose an absolute ROS drive output for the controller.")
         planner_input = settings.get("planner_input_topic", "")
         if not isinstance(planner_input, str):
             raise ValueError("The planner input must be a ROS topic.")
