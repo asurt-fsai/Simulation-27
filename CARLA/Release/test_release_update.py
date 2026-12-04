@@ -413,6 +413,49 @@ class ReleaseUpdateTest(unittest.TestCase):
         self.assertEqual(optional[-3:], ["-Maps", "all", "-WithWslg"])
         self.assertIn("-Distribution", optional)
 
+    def test_confirmed_release_uses_its_exact_manifest(self):
+        config = {"platform": "linux", "repository": update.PRODUCTION_REPOSITORY, "branch": "main"}
+        expected = "https://github.com/asurt-fsai/Simulation-27/releases/download/testing-68/asurt-release.json"
+        linux = update.installer_command(self.root, self.state, config, release_tag="testing-68")
+        self.assertEqual(linux[-2:], ["--manifest", expected])
+        self.assertEqual(linux[linux.index("--branch") + 1], "testing")
+        config["platform"] = "windows"
+        with (patch("release_update.subprocess.check_output", return_value="C:\\ASURT\\Install-ASURT.ps1\n"),
+              patch("release_update.powershell_exe", return_value="powershell.exe")):
+            windows = update.installer_command(self.root, self.state, config, release_tag="testing-68")
+        self.assertEqual(windows[-2:], ["-Manifest", expected])
+        self.assertEqual(windows[windows.index("-Branch") + 1], "testing")
+
+    def test_upgrade_selects_bundled_zed_for_known_obsolete_workspace_build(self):
+        package = "asurt_zed2i_sim"
+        installed = Path(f"install/{package}/lib/python3.10/site-packages/{package}/node.py")
+        bundle = self.root / "installed"
+        node = bundle / "Simulation/Systems/Perception/Workspace/autonomy_integration" / installed
+        node.parent.mkdir(parents=True)
+        node.write_text("ADSDV_MOUNT_PITCH_DEG = -15")
+        build = self.root / "workspace/build" / package / "build.old"
+        local_node = build / "build" / package / package / "node.py"
+        local_node.parent.mkdir(parents=True)
+        local_node.write_text('raise ValueError("Nonzero mount orientation requires calibrated TF extrinsics")')
+        entry = {"binary": str(build / f"install/{package}/lib/{package}/zed2i_sim_node"),
+                 "setup": str(build / "install/local_setup.bash"), "arguments": ["--ros-args"]}
+        imported = dict(entry, zip={"source": "imported"}, bundled_id="zed2i")
+        settings = self.root / "xdg/asurt/module-sources.json"
+        settings.parent.mkdir(parents=True)
+        before = {"zed2i": entry, "zed_import": imported, "external": {"binary": "/opt/zed"}}
+        settings.write_text(json.dumps(before))
+        with patch.dict(os.environ, XDG_CONFIG_HOME=str(settings.parent.parent)):
+            asurt_update.migrate_legacy_zed(self.root, bundle)
+            asurt_update.migrate_legacy_zed(self.root, bundle)
+        updated = json.loads(settings.read_text())
+        self.assertEqual(updated["zed2i"], {"arguments": ["--ros-args"]})
+        self.assertEqual(updated["zed_import"], imported)
+        self.assertEqual(updated["external"], before["external"])
+        backups = list(settings.parent.glob("module-sources.before-zed-*.json"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(json.loads(backups[0].read_text()), before)
+        self.assertTrue(local_node.is_file())
+
     def test_powershell_can_be_resolved_without_windows_path_entries(self):
         executable = self.root / "powershell.exe"
         executable.touch()

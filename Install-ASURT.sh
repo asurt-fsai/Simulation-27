@@ -35,9 +35,24 @@ done
 
 wsl2=false
 kernel_release=$(uname -r)
-if [[ "$kernel_release" == *microsoft-standard* || "$kernel_release" == *WSL2* ]]; then
+if [[ "${kernel_release,,}" == *microsoft-standard* || "${kernel_release,,}" == *wsl2* ]]; then
     wsl2=true
 fi
+case "$platform" in
+    linux)
+        if [[ "$with_wsl_runtime" == true || -n "$windows_root" ]]; then
+            echo 'Use Install-ASURT.ps1 on Windows to configure the Windows and WSL runtimes.' >&2
+            exit 2
+        fi
+        ;;
+    windows)
+        if [[ "$wsl2" == false || -z "$windows_root" ]]; then
+            echo 'Run Install-ASURT.ps1 on Windows. It provisions the Ubuntu WSL2 environment.' >&2
+            exit 2
+        fi
+        ;;
+    *) echo 'Unknown ASURT installation platform.' >&2; exit 2 ;;
+esac
 
 source /etc/os-release
 if [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 && "$platform" == linux &&
@@ -398,7 +413,7 @@ if [[ "$compatibility" == true ]]; then
 fi
 
 if [[ "$skip_dependencies" == false && "$standalone" == false ]]; then
-    if ! apt-cache show ros-humble-ros-base >/dev/null 2>&1 && [[ ! -r /opt/ros/humble/setup.bash ]]; then
+    if ! apt-cache show ros-humble-ros-base >/dev/null 2>&1; then
         echo "Installing the ROS 2 Ubuntu repository configurationâ€¦"
         url=$(python3 - <<'PY'
 import json
@@ -429,16 +444,16 @@ if not isinstance(packages, list) or not all(isinstance(p, str) and re.fullmatch
 print("\n".join(packages))
 PY
     mapfile -t packages <"$temp/ubuntu-packages.txt"
-    if [[ "$platform" == windows || "$wsl2" == true ]]; then
+    if [[ "$platform" == windows ]]; then
         packages+=(vulkan-tools libdrm2 libxcb1 libx11-xcb1 libxcb-dri3-0 libxcb-present0
             libxcb-xfixes0 libxcb-sync1 libxcb-randr0 libxcb-shm0 libxshmfence1 libexpat1 zlib1g libzstd1)
-        if [[ "$platform" == windows && "$with_wsl_runtime" == true ]]; then
+        if [[ "$with_wsl_runtime" == true ]]; then
             packages+=(tigervnc-standalone-server novnc websockify x11-utils xdg-user-dirs dbus-x11
                 xfce4-session xfce4-settings xfce4-panel xfdesktop4 xfwm4 xfce4-terminal thunar)
         fi
     fi
     if [[ "$platform" == linux ]]; then
-        packages+=(xterm)
+        packages+=(mesa-vulkan-drivers vulkan-tools xterm)
     fi
     missing=()
     for name in "${packages[@]}"; do
@@ -453,11 +468,7 @@ if [[ "$platform" == windows && "$with_wsl_runtime" == true ]]; then
     mkdir -p -- "$root"
     touch -- "$root/.private-viewer"
 fi
-if [[ "$skip_dependencies" == false && ( "$platform" == windows || "$wsl2" == true ) ]]; then
-    [[ "$wsl2" == true ]] || {
-        echo 'The Windows installation must run inside Ubuntu on WSL2.' >&2
-        exit 2
-    }
+if [[ "$skip_dependencies" == false && "$platform" == windows ]]; then
     kit="$HOME/.local/opt/asurt-dozen-20261024"
     dozen_archive=asurt-mesa-dozen-wsl-team-kit-20261024.tar.gz
     dozen_sha=f729e89f8e069b4e717a3b38d5ce89311789a38b81e450d4b6014e08b3204200

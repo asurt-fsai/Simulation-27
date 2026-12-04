@@ -80,3 +80,26 @@ class CudaUpgradeTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'CUDA wheel download failed'):
             prepare_inference(self.root, self.stack)
         self.assertIn('download', run.call_args.args[0])
+
+    @patch('asurt_update.subprocess.run')
+    @patch('asurt_update.subprocess.check_output', return_value='cuda-pending\n')
+    def test_unavailable_driver_provisions_runtime_and_keeps_cpu_selected(self, _detect, run):
+        def prepare(command, **_):
+            if 'install' in command:
+                (Path(command[command.index('--target') + 1]) / 'onnxruntime').mkdir(parents=True)
+
+        run.side_effect = prepare
+        self.assertIsNone(prepare_inference(self.root, self.stack))
+        self.assertTrue((self.target / 'onnxruntime').is_dir())
+        self.assertIn('download', run.call_args_list[0].args[0])
+        self.assertIn('--require-hashes', run.call_args_list[0].args[0])
+        self.assertEqual(run.call_count, 2)
+        run.reset_mock()
+        self.assertIsNone(prepare_inference(self.root, self.stack))
+        run.assert_not_called()
+
+    @patch('asurt_update.subprocess.run', side_effect=subprocess.CalledProcessError(1, 'pip'))
+    @patch('asurt_update.subprocess.check_output', return_value='cuda-pending\n')
+    def test_optional_download_failure_does_not_block_a_cpu_install(self, _detect, run):
+        self.assertIsNone(prepare_inference(self.root, self.stack))
+        run.assert_called_once()
