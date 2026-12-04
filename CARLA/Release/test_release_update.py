@@ -248,7 +248,7 @@ class ReleaseUpdateTest(unittest.TestCase):
         with patch("release_update.urlopen", side_effect=lambda url, **_: StringIO(json.dumps(urls[url]))), \
              patch("release_update.subprocess.run") as download, \
              patch("release_update.subprocess.check_output") as command:
-            self.assertEqual(update.check_updates(self.state), ("v0.1.26-flat", ["Optional"]))
+            self.assertEqual(update.check_updates(self.state), ("v0.1.26-flat", ["Optional"], False))
             download.assert_not_called()
             command.assert_not_called()
 
@@ -287,7 +287,7 @@ class ReleaseUpdateTest(unittest.TestCase):
         }))
         update.select_branch(self.state, "testing")
         with patch("release_update.urlopen", side_effect=lambda url, **_: StringIO(json.dumps(urls[url]))):
-            self.assertEqual(update.check_updates(self.state), ("testing-10", []))
+            self.assertEqual(update.check_updates(self.state), ("testing-10", [], False))
         bootstrap = (Path(__file__).resolve().parents[2] / "Install-ASURT.sh").read_text()
         lookup = bootstrap.split("testing_tag=$(python3 - \"$repository\" <<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
         output = StringIO()
@@ -325,6 +325,31 @@ class ReleaseUpdateTest(unittest.TestCase):
         self.assertFalse(update.is_update({"tag": "testing-14"}, {"format": 1, "tag": "testing-8"}, "testing"))
         self.assertTrue(update.is_update({"tag": "testing-8"}, {"format": 1, "tag": "testing-14"}, "testing"))
 
+    def test_cuda_is_rechecked_after_failure_on_the_same_release(self):
+        release = {"format": 1, "tag": "v0.1.74-flat"}
+        (self.state / update.RECEIPT).write_text(json.dumps({
+            "repository": update.PRODUCTION_REPOSITORY, "branch": "main", "tag": release["tag"],
+            "base_sha256": {"LinuxNoEditor": "linux"},
+        }))
+        probe = self.root / "bin/inference.py"
+        probe.parent.mkdir()
+        probe.touch()
+        failed = subprocess.CalledProcessError(1, "detect")
+        with patch.dict(os.environ, ASURT_ROOT=str(self.root)), \
+             patch("release_update.public_manifest", return_value=release), \
+             patch("release_update.read_public_json", return_value={"format": 1, "maps": []}), \
+             patch("release_update.subprocess.run", side_effect=[failed, SimpleNamespace(stdout="cuda\n")]) as detect:
+            self.assertIsNone(update.check_updates(self.state, strict=True))
+            updates = update.check_updates(self.state, strict=True)
+            self.assertEqual(updates, (None, [], True))
+            self.assertIn("CUDA is available", update.update_details(*updates))
+            self.assertEqual(detect.call_count, 2)
+            self.assertEqual(detect.call_args.args[0], [sys.executable, probe, "detect"])
+
+            (self.state / "inference-cuda/onnxruntime").mkdir(parents=True)
+            self.assertIsNone(update.check_updates(self.state, strict=True))
+            self.assertEqual(detect.call_count, 2)
+
     def test_newer_release_uses_target_compatible_maps(self):
         options = SimpleNamespace(github_cli=True, platform="windows", with_wsl_runtime=True,
                                   repository="owner/repo", branch="main", catalog=None)
@@ -345,7 +370,7 @@ class ReleaseUpdateTest(unittest.TestCase):
 
         with patch("release_update.subprocess.run", side_effect=fetch), \
              patch("release_update.subprocess.check_output", return_value=json.dumps(maps)):
-            self.assertEqual(update.check_updates(self.state), ("v0.1.10-flat", ["New map", "Linux map"]))
+            self.assertEqual(update.check_updates(self.state), ("v0.1.10-flat", ["New map", "Linux map"], False))
 
     def test_catalog_check_ignores_installed_and_custom_revisions(self):
         registry = self.state / "maps"
@@ -372,7 +397,7 @@ class ReleaseUpdateTest(unittest.TestCase):
                                       "base_sha256": {"LinuxNoEditor": "linux"}}]}
         with patch("release_update.subprocess.run", side_effect=subprocess.TimeoutExpired("gh", 15)), \
              patch("release_update.subprocess.check_output", return_value=json.dumps(data)):
-            self.assertEqual(update.check_updates(self.state), (None, ["New map"]))
+            self.assertEqual(update.check_updates(self.state), (None, ["New map"], False))
 
     def test_defaults_to_all_maps_on_both_operating_systems(self):
         config = {"platform": "linux", "repository": "owner/repo", "branch": "main"}
@@ -397,7 +422,7 @@ class ReleaseUpdateTest(unittest.TestCase):
 
     def test_declining_prompts_once_per_manager_launch(self):
         with patch.dict("os.environ", {"ASURT_STATE_ROOT": str(self.state)}), \
-             patch("release_update.check_updates", return_value=(None, ["Optional map"])) as check, \
+             patch("release_update.check_updates", return_value=(None, ["Optional map"], False)) as check, \
              patch("release_update.prompt", return_value=False) as prompt, \
              patch("release_update.subprocess.Popen") as spawn:
             manager = spawn.return_value.__enter__.return_value
@@ -405,14 +430,14 @@ class ReleaseUpdateTest(unittest.TestCase):
             manager.wait.return_value = 0
             self.assertEqual(update.run_manager(["manager"]), 0)
             check.assert_called_once()
-            prompt.assert_called_once_with(None, ["Optional map"])
+            prompt.assert_called_once_with(None, ["Optional map"], False)
             manager.terminate.assert_not_called()
             self.assertEqual(update.run_manager(["manager"]), 0)
             self.assertEqual(prompt.call_count, 2)
 
     def test_accepting_closes_the_manager_after_terminal_launch(self):
         with patch.dict("os.environ", {"ASURT_STATE_ROOT": str(self.state)}), \
-             patch("release_update.check_updates", return_value=("v0.1.13-flat", [])), \
+             patch("release_update.check_updates", return_value=("v0.1.13-flat", [], False)), \
              patch("release_update.prompt", return_value=True), \
              patch("release_update.subprocess.Popen") as spawn:
             manager = spawn.return_value.__enter__.return_value

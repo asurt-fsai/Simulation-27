@@ -158,10 +158,26 @@ def available_maps(maps, registry, bases):
     return result
 
 
+def cuda_recovery_available(state):
+    if (state / "inference-cuda/onnxruntime").is_dir():
+        return False
+    root = Path(os.environ.get("ASURT_ROOT", state.parent / "current"))
+    probe = root / "bin/inference.py"
+    if not probe.is_file():
+        return False
+    try:
+        result = subprocess.run([sys.executable, probe, "detect"], capture_output=True,
+                                text=True, timeout=15, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.stdout.strip() == "cuda"
+
+
 def check_updates(state, *, branch=None, strict=False):
     installed = receipt(state)
     if not installed:
         return None
+    cuda = cuda_recovery_available(state)
     repo = installed["repository"]
     production = repo.casefold() == PRODUCTION_REPOSITORY.casefold()
     branch = branch or selected_branch(state, installed)
@@ -209,9 +225,9 @@ def check_updates(state, *, branch=None, strict=False):
             maps = available_maps(catalog["maps"], state / "maps", bases)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         failure = failure or error
-    if strict and failure and not (latest or maps):
+    if strict and failure and not (latest or maps or cuda):
         raise RuntimeError("The release or map feed could not be checked.") from failure
-    return (latest, maps) if latest or maps else None
+    return (latest, maps, cuda) if latest or maps or cuda else None
 
 
 def updater_command(root, branch, *, add_wslg):
@@ -388,7 +404,8 @@ def open_channel_settings(parent, *, check_now=False):
             elif not updates:
                 status.set(f"No new changes on {label}.")
             else:
-                if _event is None and not messagebox.askyesno(
+                release, maps, cuda = updates
+                if (_event is None or (cuda and not (release or maps))) and not messagebox.askyesno(
                         "ASURT updates available", update_details(*updates), parent=window):
                     status.set(f"Updates available on {label}.")
                     return
@@ -430,17 +447,19 @@ def open_channel_settings(parent, *, check_now=False):
         window.after_idle(check)
 
 
-def update_details(release, maps):
+def update_details(release, maps, cuda):
     details = [f"New ASURT release {release}"] if release else []
     if maps:
         details.append("New or updated maps\n" + "\n".join(f"• {name}" for name in maps[:8]))
         if len(maps) > 8:
             details.append(f"Plus {len(maps)-8} more maps")
-    details.append("Download now? ASURT will close its simulator and tools and open the installer in a terminal.")
+    if cuda:
+        details.append("CUDA is available. The installer can enable GPU inference for the ZED camera and deep-learning planner.")
+    details.append("Run the installer now? ASURT will close its simulator and tools and open the installer in a terminal.")
     return "\n\n".join(details)
 
 
-def prompt(release, maps):
+def prompt(release, maps, cuda):
     import tkinter as tk
     from tkinter import messagebox
 
@@ -448,7 +467,7 @@ def prompt(release, maps):
     root.withdraw()
     root.attributes("-topmost", True)
     try:
-        if not messagebox.askyesno("ASURT updates available", update_details(release, maps), parent=root):
+        if not messagebox.askyesno("ASURT updates available", update_details(release, maps, cuda), parent=root):
             return False
         try:
             launch_terminal(Path(os.environ["ASURT_ROOT"]), os.environ["ASURT_PROFILE"])
