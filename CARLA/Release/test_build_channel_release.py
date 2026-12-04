@@ -57,9 +57,10 @@ class ChannelReleaseTests(unittest.TestCase):
         adapter = ("CARLA/Modules/Perception/Adapters/CARLA/LiDAR/"
                    "asurt_velodyne_sim/asurt_velodyne_sim")
         camera_launch = "CARLA/Modules/Perception/Workspace/autonomy_integration/run_camera.sh"
+        perception_docs = "CARLA/Modules/Perception/README.md"
         mcp = "CARLA/Tools/MCP/server.py"
         changes = (f"A\0{adapter}/weather.py\0M\0{adapter}/scan.py\0"
-                   f"M\0{camera_launch}\0"
+                   f"M\0{camera_launch}\0M\0{perception_docs}\0"
                    f"M\0{mcp}\0M\0{build_release.DRIVING_SOURCE.as_posix()}\0"
                    f"M\0{build_release.BRIDGE_CONFIG.as_posix()}\0")
         workspace = build_release.PERCEPTION_WORKSPACE
@@ -79,6 +80,8 @@ class ChannelReleaseTests(unittest.TestCase):
                              (build_release.REPOSITORY / mcp).read_bytes())
             self.assertEqual((root / workspace / "run_camera.sh").read_bytes(),
                              (build_release.REPOSITORY / camera_launch).read_bytes())
+            self.assertEqual((root / build_release.PERCEPTION / "README.md").read_bytes(),
+                             (build_release.REPOSITORY / perception_docs).read_bytes())
             self.assertEqual((root / build_release.DRIVING_INSTALL).read_bytes(),
                              (build_release.REPOSITORY / build_release.DRIVING_SOURCE).read_bytes())
             self.assertEqual((root / build_release.BRIDGE / "config" / build_release.BRIDGE_CONFIG.name).read_bytes(),

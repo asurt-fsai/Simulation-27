@@ -74,6 +74,21 @@ class ModuleSettings:
         self.inputs_tab = ttk.Frame(self.views, padding=8)
         self.views.add(self.inputs_tab, text="Inputs")
         self.configure_inputs_tab(self.inputs_tab)
+        self.model_tab = ttk.Frame(self.views, padding=10)
+        self.views.add(self.model_tab, text="Detection model")
+        self.views.hide(self.model_tab)
+        self.model_path = tk.StringVar(self.window)
+        ttk.Label(self.model_tab, text="ZED cone detection model").pack(anchor="w")
+        ttk.Entry(self.model_tab, textvariable=self.model_path, state="readonly").pack(fill="x", pady=(4, 8))
+        models = ttk.Frame(self.model_tab)
+        models.pack(anchor="w")
+        self.choose_model = ttk.Button(models, text="Choose ONNX…", command=self.browse_model)
+        self.choose_model.pack(side="left", padx=(0, 6))
+        self.reset_model = ttk.Button(models, text="Use bundled model",
+                                      command=lambda: self.save_model(self.selected, ""))
+        self.reset_model.pack(side="left")
+        ttk.Label(self.model_tab, text="Choose an end-to-end FSOCO export compatible with the ZED detector.",
+                  wraplength=430).pack(anchor="w", pady=(8, 0))
         form.columnconfigure(0, weight=1)
         self.variables, self.entries, self.labels = {}, {}, {}
         self.planner_choices = {}
@@ -229,6 +244,12 @@ class ModuleSettings:
         self.module_heading.set(values.get("label") or selected or ("New module" if editable else ""))
         self.update_controller_fields()
         self.views.select(self.details_tab)
+        stock = self.stock(selected)
+        if stock and stock.name == "zed2i" and not values.get("hidden"):
+            self.model_path.set(values.get("yolo_model_path") or "Bundled YOLO26n (FSOCO)")
+            self.views.add(self.model_tab, text="Detection model")
+        else:
+            self.views.hide(self.model_tab)
         self.load_inputs()
         self.update_actions()
 
@@ -243,6 +264,10 @@ class ModuleSettings:
         }
         for name, button in self.actions.items():
             button.configure(state="normal" if enabled[name] and not self.busy else "disabled")
+        model_enabled = not (self.busy or self.editable or self.inputs_dirty)
+        self.choose_model.configure(state="normal" if model_enabled else "disabled")
+        self.reset_model.configure(state="normal" if model_enabled and self.sources.get(self.selected, {}).get(
+            "yolo_model_path") else "disabled")
         self.list.configure(state="disabled" if self.busy else "normal")
         configure_inputs = bool(self.selected or self.editable) and not self.busy
         self.add_subscription.configure(state="normal" if configure_inputs else "disabled")
@@ -645,6 +670,51 @@ class ModuleSettings:
                 self.load_inputs()
                 self.queue_input_scan()
 
+    def browse_model(self):
+        name = self.selected
+        stock = self.stock(name)
+        previous = self.sources.get(name, {}).get("yolo_model_path")
+        initial = Path(previous).parent if previous else Path.home() / "Downloads"
+        path = filedialog.askopenfilename(
+            parent=self.window, title="Choose ZED detection model",
+            initialdir=initial if initial.is_dir() else self.workspace,
+            filetypes=[("ONNX models", ("*.onnx", "*.ONNX"))],
+        )
+        if not path:
+            return
+        directory = self.workspace / "build/zed-model"
+        log = directory / f"verify-{time.time_ns()}.log"
+
+        def verify():
+            candidate = Path(path).expanduser()
+            if not candidate.is_file() or candidate.suffix.lower() != ".onnx":
+                raise ValueError("Choose an ONNX model file.")
+            directory.mkdir(parents=True, exist_ok=True)
+            with log.open("w", encoding="utf-8") as output:
+                subprocess.run(["bash", stock.script, "--verify-model", candidate],
+                               stdout=output, stderr=subprocess.STDOUT, check=True, timeout=60)
+            return str(candidate)
+
+        self.background("Checking the ZED detection model…", log, verify,
+                        lambda model: self.save_model(name, model), title="Model check")
+
+    def save_model(self, name, path):
+        entry = dict(self.sources.get(name, {}))
+        if path:
+            entry.update(yolo_model_path=path, revision=time.time_ns())
+        else:
+            entry.pop("yolo_model_path", None)
+            if entry.keys() == {"revision"}:
+                entry.clear()
+        sources = dict(self.sources)
+        if entry:
+            sources[name] = entry
+        else:
+            sources.pop(name, None)
+        if self.commit(sources, name):
+            self.views.select(self.model_tab)
+            self.status.set("Detection model saved. ZED will reload it if running.")
+
     @staticmethod
     def moved_dependencies(sources, old, new):
         updated = {}
@@ -675,6 +745,8 @@ class ModuleSettings:
         if stock and stock.name != name:
             values["bundled_id"] = stock.name
         previous_settings = self.sources.get(previous, {})
+        if stock and stock.name == "zed2i" and previous_settings.get("yolo_model_path"):
+            values["yolo_model_path"] = previous_settings["yolo_model_path"]
         if values["binary"] == previous_settings.get("binary"):
             for field in ("source", "standalone"):
                 if field in previous_settings:
@@ -718,6 +790,9 @@ class ModuleSettings:
             }
             if any(inputs.values()):
                 sources[stock.name] = {"input_settings": inputs}
+            model = self.sources.get(self.selected, {}).get("yolo_model_path")
+            if stock.name == "zed2i" and model:
+                sources.setdefault(stock.name, {})["yolo_model_path"] = model
             rename = (self.selected, stock.name) if self.selected != stock.name else None
             if rename:
                 sources = self.moved_dependencies(sources, *rename)
@@ -983,7 +1058,7 @@ class ModuleSettings:
         settings.pop("hidden", None)
         self.commit(dict(self.sources, **{name: settings}), name)
 
-    def background(self, status, log, work, complete):
+    def background(self, status, log, work, complete, *, title="Module build"):
         if self.busy:
             return
         self.busy = True
@@ -1010,13 +1085,13 @@ class ModuleSettings:
                     raise error
                 complete(result)
             except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as failure:
-                self.status.set(f"Build failed. See {log}")
+                self.status.set(f"{title} failed. See {log}" if log.is_file() else f"{title} failed.")
                 detail = str(failure)
                 if log.is_file():
                     tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-10:]
                     if tail:
                         detail += "\n\n" + "\n".join(tail)
-                messagebox.showerror("Module build", detail, parent=self.window)
+                messagebox.showerror(title, detail, parent=self.window)
 
         Thread(target=run, daemon=True).start()
         self.window.after(200, finish)

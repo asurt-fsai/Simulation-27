@@ -91,6 +91,18 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(self.events[-2:], [("start", "slam_cone_map"), ("start", "planning_classical")])
         self.assertIn("bridge", self.current)
 
+    def test_reselecting_a_zed_model_path_restarts_its_process_and_converter(self):
+        model = "/tmp/track cones.onnx"
+        self.entries = definitions({"zed2i": {"yolo_model_path": model, "revision": 1}})
+        self.apply()
+        velodyne = self.current["velodyne"]
+        self.events.clear()
+        self.entries = definitions({"zed2i": {"yolo_model_path": model, "revision": 2}})
+        self.apply()
+        self.assertEqual(self.events, [("stop", "zed_converter"), ("stop", "zed2i"),
+                                      ("start", "zed2i"), ("start", "zed_converter")])
+        self.assertIs(self.current["velodyne"], velodyne)
+
     def test_newly_registered_module_starts_when_its_prerequisite_is_enabled(self):
         self.entries = definitions({
             "custom_feed": {"binary": "/tmp/team/feed", "topic": "/test/feed", "group": "SLAM", "label": "Feed"},

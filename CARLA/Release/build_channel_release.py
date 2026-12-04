@@ -59,6 +59,9 @@ def copy_changed_files(reference, overlay, bridge_binary=None):
         if path.parts == builder.BRIDGE_CONFIG.parts and status in ("A", "M"):
             builder.copy(builder.REPOSITORY / path, overlay / builder.BRIDGE / "config" / path.name)
             continue
+        if path.as_posix() == "CARLA/Modules/Perception/README.md" and status in ("A", "M"):
+            builder.copy(builder.REPOSITORY / path, overlay / builder.PERCEPTION / path.name)
+            continue
         perception_workspace = PurePosixPath("CARLA/Modules/Perception/Workspace/autonomy_integration")
         if path.is_relative_to(perception_workspace) and status in ("A", "M"):
             relative = path.relative_to(perception_workspace)

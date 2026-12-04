@@ -262,6 +262,8 @@ def definitions(sources=None, *, validate=False):
         script = base.script if base and not standalone else None
         parameters, inputs = module_inputs.selections(dict(settings, topic=topic, group=group, drive_topic=drive_topic),
                                                      base.name if base else None)
+        if base and base.name == "zed2i" and (model := settings.get("yolo_model_path")):
+            parameters = dict(parameters, yolo_model_path=local_path(model, "ONNX model", validate=False))
         modules[name] = Module(name, binary, script, topic, ",".join(depends) or "-",
                                group, label, base.default_enabled if base else False,
                                setup, bool(override), tuple(arguments), settings.get("revision", 0),

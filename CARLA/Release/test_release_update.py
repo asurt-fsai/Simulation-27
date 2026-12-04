@@ -439,13 +439,15 @@ class ReleaseUpdateTest(unittest.TestCase):
         slam = dict(entry, binary="/opt/team-slam")
         settings = self.root / "xdg/asurt/module-sources.json"
         settings.parent.mkdir(parents=True)
-        before = {"zed2i": entry, "team_velodyne": alias, "slam_lidar": slam, "external": {"binary": "/opt/zed"}}
+        model = {"yolo_model_path": "/home/team/camera model.onnx"}
+        before = {"zed2i": dict(entry, **model), "team_velodyne": alias, "slam_lidar": slam,
+                  "external": {"binary": "/opt/zed"}}
         settings.write_text(json.dumps(before))
         with patch.dict(os.environ, XDG_CONFIG_HOME=str(settings.parent.parent)):
             asurt_update.select_bundled_perception(stack)
             asurt_update.select_bundled_perception(stack)
         updated = json.loads(settings.read_text())
-        self.assertNotIn("zed2i", updated)
+        self.assertEqual(updated["zed2i"], model)
         self.assertEqual(updated["team_velodyne"], {"input_settings": remaps, "bundled_id": "velodyne"})
         self.assertEqual(updated["slam_lidar"], slam)
         self.assertEqual(updated["external"], before["external"])
