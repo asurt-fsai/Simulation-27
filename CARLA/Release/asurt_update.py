@@ -461,14 +461,19 @@ def seed_workspace(root, stack, installation):
             location = file.relative_to(stack)
             key = location.as_posix()
             target = workspace / location
-            managed = refreshing and (location.is_relative_to(SYSTEMS / "Perception")
-                                      or location.is_relative_to("Simulation/CARLA"))
+            # System Manager and its shipped helpers must stay in sync with the
+            # launcher and release. Preserve edits in the backup, not in the
+            # active standard manager, even when repairing the same release.
+            manager_file = location.is_relative_to("tools/Control Center")
+            managed = manager_file or (refreshing and (
+                location.is_relative_to(SYSTEMS / "Perception")
+                or location.is_relative_to("Simulation/CARLA")))
             raw = file.read_bytes()
             if file.suffix in TEXT_TYPES:
                 raw = raw.replace(b"@ASURT_ROOT@", os.fsencode(current))
             stock = hashlib.sha256(raw).hexdigest()
             previous_seed = known.get(key)
-            if stock == previous_seed and target.is_file() and not managed and key != "tools/Control Center/control_center.py":
+            if stock == previous_seed and target.is_file() and not managed:
                 updated[key] = stock
                 continue
             existing = digest(target) if target.is_file() else None
@@ -499,8 +504,6 @@ def seed_workspace(root, stack, installation):
                 temporary.chmod(file.stat().st_mode & 0o777)
                 temporary.replace(target)
             else:
-                if key == "tools/Control Center/control_center.py":
-                    add_ros_bags_to_edited_manager(target, raw)
                 if stock != previous_seed:
                     incoming = workspace / ".asurt-updates" / location
                     incoming.parent.mkdir(parents=True, exist_ok=True)
@@ -529,6 +532,26 @@ def seed_workspace(root, stack, installation):
                 file.write("{}\n")
         except FileExistsError:
             pass
+    # Older installations registered the ordinary workspace manager as a tool
+    # override. Prefer the release-owned entrypoint again; unrelated custom
+    # tools and explicitly separate manager implementations remain untouched.
+    manager_entry = Path("tools/Control Center/control_center.py")
+    if (stack / manager_entry).is_file():
+        settings = config / "tool-paths.json"
+        paths = read_json(str(settings))
+        manager = paths.get("manager") if isinstance(paths, dict) else None
+        if isinstance(manager, str) and manager.strip():
+            selected = (workspace / Path(manager).expanduser()).resolve()
+            if selected == (workspace / manager_entry).resolve():
+                backup = backup_root / "Settings/tool-paths.json"
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(settings, backup)
+                del paths["manager"]
+                temporary = settings.with_name(settings.name + ".asurt-next")
+                temporary.write_text(json.dumps(paths, indent=2) + "\n", encoding="utf-8")
+                temporary.chmod(settings.stat().st_mode & 0o777)
+                temporary.replace(settings)
+                print(f"Restored the bundled System Manager. Previous tool paths: {backup}.")
     (workspace / "Assets").mkdir(exist_ok=True)
     for link, target in (
         (workspace / "Modules", workspace / SYSTEMS),
