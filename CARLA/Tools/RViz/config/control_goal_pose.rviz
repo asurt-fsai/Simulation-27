@@ -185,6 +185,18 @@ Visualization Manager:
     Enabled: true
     Displays:
     - Class: rviz_default_plugins/Path
+      Name: MPC received reference (green)
+      Enabled: true
+      Topic:
+        Value: /mpc/reference_path
+        History Policy: Keep Last
+        Depth: 5
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Color: 30; 235; 185
+      Line Style: Billboards
+      Line Width: 0.1
+    - Class: rviz_default_plugins/Path
       Name: MPC predicted vehicle trajectory (amber)
       Enabled: true
       Topic:
@@ -196,9 +208,21 @@ Visualization Manager:
       Color: 255; 186; 66
       Line Style: Billboards
       Line Width: 0.16
-    - Class: rviz_default_plugins/MarkerArray
-      Name: MPC speed and steering request
+    - Class: rviz_default_plugins/Path
+      Name: MPC run actual odometry trajectory (blue)
       Enabled: true
+      Topic:
+        Value: /asurt/rviz/mpc_driven_path
+        History Policy: Keep Last
+        Depth: 5
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Color: 65; 160; 255
+      Line Style: Billboards
+      Line Width: 0.12
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: MPC speed and steering request
       Topic:
         Value: /asurt/rviz/mpc_commands
         History Policy: Keep Last

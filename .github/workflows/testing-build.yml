@@ -10,7 +10,7 @@ concurrency:
 jobs:
   package:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -67,8 +67,15 @@ jobs:
           PY
             base=$previous_base
           fi
+          mpc=$(mktemp -d)
+          docker run --rm -v "$PWD:/repo:ro" -v "$mpc:/mpc" ros:humble-ros-base-jammy bash -lc '
+            apt-get update -qq &&
+            apt-get install -y --no-install-recommends git cmake build-essential libeigen3-dev ros-humble-ackermann-msgs ros-humble-tf2-geometry-msgs ros-humble-visualization-msgs &&
+            bash /repo/CARLA/Release/build_team_mpc.sh /mpc &&
+            source /opt/ros/humble/setup.bash &&
+            python3 /repo/CARLA/Release/smoke_team_mpc.py /mpc'
           python3 CARLA/Release/build_channel_release.py --branch testing --tag "$tag" --output "$out" \
-            --base-manifest "$base/asurt-release.json" --base-patch "$base/ASURT-Editable-Workspace.tar.gz"
+            --base-manifest "$base/asurt-release.json" --base-patch "$base/ASURT-Editable-Workspace.tar.gz" --mpc-prefix "$mpc"
           printf '%s\n' "Testing build from commit $GITHUB_SHA." \
             "The release manifest records the Windows and Ubuntu runtime builds for this update. The Silverstone Split map pack matches Release." >"$out/notes.md"
           if gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft >"$out/release-state.json" 2>/dev/null; then
