@@ -29,7 +29,7 @@ RESERVED = {"server", "bridge", "driving", "viewer-inhibitor"}
 FAKE_PROVIDERS = ("slam_fake_slam", "slam_fake")
 AUTONOMOUS_CONTROLLERS = ("control_pure_pursuit_auto", "control_stanley_auto")
 DRIVE_CONTROLLERS = (*AUTONOMOUS_CONTROLLERS, "control_pure_pursuit", "control_stanley",
-                     "control_fs26_simple", "control_fs26_adaptive")
+                     "control_fs26_simple", "control_fs26_adaptive", "control_team_mpc")
 MANUAL_PLANNERS = {"planning_goal_pose", "planning_track_goal"}
 PREVIEW_PATHS = {"/planning/deep_learning/raw_path"}
 CONTROL_REFERENCE_TOPIC = "/asurt/control/reference_path"
@@ -117,7 +117,7 @@ class Module:
             arguments += ("--ros-args", *(flag for name, value in self.input_parameters
                                           for flag in ("-p", f"{name}:={json.dumps(value)}")), "--")
         prefix = ["env", *environment] if environment else []
-        if self.local and self.drives_vehicle:
+        if (self.local or self.stock_id == "control_team_mpc") and self.drives_vehicle:
             arguments += mpc_model_arguments(self.binary, arguments)
         if self.controller_relay:
             arguments = ("--ros-args", "-r", f"{self.planner_input_topic}:={CONTROL_REFERENCE_TOPIC}",
@@ -169,9 +169,12 @@ def shipped_modules(*, include_retired=False):
         # SLAM/Control/Planning workspaces without moving their source files.
         executable = (ROOT / binary[5:] if binary.startswith("root/")
                       else WORKSPACE / "install" / binary)
+        mpc = name == "control_team_mpc"
         result.append(Module(
             name, str(executable), full_script, topic,
-            dependency, group.strip(), label.strip(), default == "on", retired=default == "retired"
+            dependency, group.strip(), label.strip(), default == "on", retired=default == "retired",
+            drive_topic="/drive" if mpc else "",
+            planner_input_topic="/planning/classical/path" if mpc else "",
         ))
         seen.add(name)
         topics.add(topic)
@@ -236,10 +239,14 @@ def definitions(sources=None, *, validate=False):
         else:
             label, group, topic, depends = base.label, base.group, base.topic, base.dependencies
         drive_topic = settings.get("drive_topic", "").strip() or ("/drive" if override and topic == "/drive" else "")
+        if base and base.stock_id == "control_team_mpc" and not override:
+            drive_topic = base.drive_topic
         if drive_topic and ((not override and group.casefold() != "control")
                             or not module_inputs.TOPIC.fullmatch(drive_topic)):
             raise ValueError("Choose an absolute ROS drive output for the controller.")
         planner_input = settings.get("planner_input_topic", "")
+        if base and base.stock_id == "control_team_mpc" and not override:
+            planner_input = base.planner_input_topic
         if not isinstance(planner_input, str):
             raise ValueError("The planner input must be a ROS topic.")
         planner_input = planner_input.strip()
@@ -248,7 +255,7 @@ def definitions(sources=None, *, validate=False):
             if (isinstance(detected, str) and module_inputs.TOPIC.fullmatch(detected)
                     and detected not in ("/drive", drive_topic)):
                 planner_input = detected
-        if planner_input and (not override or not (drive_topic or (base and base.drives_vehicle))
+        if planner_input and ((not override and not (base and base.stock_id == "control_team_mpc")) or not (drive_topic or (base and base.drives_vehicle))
                               or planner_input in ("/drive", drive_topic)
                               or not re.fullmatch(r"/[a-zA-Z0-9_/]+", planner_input)):
             raise ValueError("Enter a separate absolute planner input topic for the local controller.")
@@ -445,7 +452,8 @@ def module_plan(entries=None, overrides=None, *, config=None, automatic_planner=
     controllers = [ids[name] for name in DRIVE_CONTROLLERS if name in ids]
     controllers.extend(module.name for module in entries if module.drive_topic and module.name not in controllers)
     controller = next((name for name in controllers if desired.get(name)), None)
-    driver = next((module for module in entries if module.name == controller and module.local), None)
+    driver = next((module for module in entries if module.name == controller and
+                   (module.local or module.stock_id == "control_team_mpc")), None)
     planner_input = driver.planner_input_topic if driver else ""
     if driver and not planner_input and controller_input is not None:
         planner_input = controller_input(driver)

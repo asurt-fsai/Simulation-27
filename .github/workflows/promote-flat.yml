@@ -1,0 +1,62 @@
+name: Promote verified ASURT Flat release
+on:
+  workflow_dispatch:
+    inputs:
+      testing_tag:
+        description: Published Testing tag to promote
+        required: true
+        type: string
+      release_tag:
+        description: New Flat release tag
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: simulation-27-flat
+  cancel-in-progress: false
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TESTING_TAG: ${{ inputs.testing_tag }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - name: Verify and promote published Testing assets
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$TESTING_TAG" =~ ^testing-[0-9]+$ ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+-flat$ ]]
+          git init -q
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git fetch -q --depth=1 origin "$GITHUB_SHA" "refs/tags/$TESTING_TAG:refs/tags/$TESTING_TAG"
+          git checkout -q --detach "$GITHUB_SHA"
+          git diff --exit-code "$TESTING_TAG" HEAD -- CARLA ROS_TOPICS.md Install-ASURT.sh Install-ASURT.ps1 asurt-maps.json
+          gh release view "$TESTING_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '(.isDraft | not) and .isPrerelease' | grep -qx true
+          if gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite it" >&2
+            exit 1
+          fi
+          base=$(mktemp -d)
+          out=$(mktemp -d)
+          gh release download "$TESTING_TAG" -R "$GITHUB_REPOSITORY" -p asurt-release.json -p ASURT-Editable-Workspace.tar.gz -D "$base"
+          python3 -m unittest discover -s CARLA/Release
+          python3 CARLA/Release/build_channel_release.py --branch main --tag "$RELEASE_TAG" --output "$out" \
+            --base-manifest "$base/asurt-release.json" --base-patch "$base/ASURT-Editable-Workspace.tar.gz"
+          python3 - "$base/asurt-release.json" "$out/asurt-release.json" <<'PY'
+          import json, sys
+          before, after = [json.load(open(p)) for p in sys.argv[1:]]
+          keys = [k for k in before["stack_patch"]["startup_files"] if "asurt-mpc/" in k]
+          assert keys and all(before["stack_patch"]["startup_files"][k] ==
+                              after["stack_patch"]["startup_files"][k] for k in keys)
+          PY
+          printf '%s\n' "Promoted from $TESTING_TAG with the identical bundled Team MPC binary and cost configuration." \
+            "Tune MPC replaces Cancel Goal in System Manager and opens independently of RViz. Weights activate only on controller restart." > "$out/notes.md"
+          gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false \
+            --title "ASURT CARLA $RELEASE_TAG" --notes-file "$out/notes.md"
+          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "$out/Install-ASURT.sh" "$out/Install-ASURT.ps1" \
+            "$out/asurt-release.json" "$out/asurt_update.py" "$out/ASURT-Editable-Workspace.tar.gz" "$out/asurt-maps.json"
+          gh release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest

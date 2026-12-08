@@ -169,6 +169,22 @@ A small stack update can pin the previous stack asset by release tag and supply 
 Push to `testing` to publish a numbered `testing-N` prerelease using the released
 CARLA and ROS binaries. The workflow packages launcher, tool, and editable asset
 changes, including Python changes to the driving window and sensor adapters.
+
+Testing also builds Team MPC from pinned upstream revision `90747f53b467f17886aeb0dbc4749a6b9d830b65`
+on Ubuntu 22.04 ROS Humble, with portable BLASFEO/HPIPM targets and the ASURT
+restart-tuning instrumentation. Select **Team MPC (Restart Tuning)** in System
+Manager (the existing imported MPC remains available but is a different
+controller). Select the planner as usual. Open **Tune MPC** directly from
+System Manager → Tools (independent of Control RViz). Edit or paste all supported
+weights, then **Stage for next restart**.
+The running MPC retains its immutable snapshot. Switch Team MPC off, wait for
+it to stop, then on; the new PID and revision identify the next run. A named
+preset only saves a draft. **Clear staged (defaults)** restores bundled costs
+on the next restart. Staged weights persist under the user's settings root
+until explicitly replaced or cleared. The original cost.json is never edited.
+The first editor omits inactive legacy cost fields and non-weight settings.
+Use the **MPC comparison** ROS Bags preset to record the active cost snapshot,
+solver state, reference, prediction, actual motion and commands.
 For a bridge-only C++ update, rebuild the telemetry node against the released
 CARLA client and package it with `build_channel_release.py --bridge-binary`.
 Use the Testing workflow run number for the manually packaged prerelease. The

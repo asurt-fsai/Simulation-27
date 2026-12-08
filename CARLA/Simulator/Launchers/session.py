@@ -52,7 +52,7 @@ RVIZ_PRESETS = {
 }
 GOAL_RVIZ = {"planning-goal-pose-rviz", "control-rviz", "track-control-rviz"}
 SESSION_REQUIRED_TOOLS = ("track", "weather", "weather-status", "cancel-goal")
-LIVE_TOOLS = (*SESSION_REQUIRED_TOOLS, *RVIZ_PRESETS)
+LIVE_TOOLS = (*SESSION_REQUIRED_TOOLS, *RVIZ_PRESETS, "tune-mpc")
 MAPS = {"flat-asphalt": "Carla/Maps/FlatAsphalt"}
 MAP_LABELS = {"flat-asphalt": "FlatAsphalt"}
 MAP_PACKS = map_catalog()
@@ -783,7 +783,9 @@ def tool(profile, action, arguments, expected_session=None):
     if automatic:
         if expected_session is not None and (not data or data["state"] != expected_session):
             raise RuntimeError("The simulator changed. Open the tool again to use the current session.")
-        if "novnc" in PROFILES and os.environ.get("DISPLAY") in (":1", ":1.0"):
+        if action == "tune-mpc" and data:
+            profile = data["profile"]
+        elif "novnc" in PROFILES and os.environ.get("DISPLAY") in (":1", ":1.0"):
             profile = "novnc"
         else:
             profile = data["profile"] if data else os.environ.get("ASURT_PROFILE", "wslg")
@@ -828,6 +830,8 @@ def tool(profile, action, arguments, expected_session=None):
             cmd += ["--ros-args", "-p", "use_sim_time:=true"]
     elif action == "cancel-goal":
         cmd = ["bash", tool_path(action, TOOLS / "RViz/cancel_goal.sh")]
+    elif action == "tune-mpc":
+        cmd = [PYTHON, tool_path(action, TOOLS / "RViz/mpc_tuning_panel.py")]
     elif action == "manager":
         if os.environ.get("ASURT_PORTABLE"):
             installed = ROOT.resolve()
@@ -859,8 +863,8 @@ def tool(profile, action, arguments, expected_session=None):
     directory = LOG_ROOT / "tools"
     directory.mkdir(parents=True, exist_ok=True)
     bound = action in LIVE_TOOLS and data and data["profile"] == profile and data["phase"] == "ready"
-    lock_name = action if action in (*RVIZ_PRESETS, "ros-bags") else f"{action}-{profile}"
-    if bound and action not in RVIZ_PRESETS:
+    lock_name = action if action in (*RVIZ_PRESETS, "ros-bags", "tune-mpc") else f"{action}-{profile}"
+    if bound and action not in (*RVIZ_PRESETS, "tune-mpc"):
         lock_name = f"{lock_name}-{Path(data['state']).parent.name}"
     with (directory / f"{lock_name}.lock").open("a") as lock:
         try:

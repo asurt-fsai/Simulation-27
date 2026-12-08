@@ -16,6 +16,34 @@ with patch.dict(sys.modules, {"carla": SimpleNamespace(), "yaml": SimpleNamespac
 
 
 class ToolProfileTest(unittest.TestCase):
+    def test_tune_mpc_opens_independently_in_active_domain(self):
+        active = {"profile": "windows", "phase": "ready", "display": ":0", "host": "127.0.0.1",
+                  "port": 2000, "state": "/tmp/fixture/state.json", "ros_domain_id": 173}
+        with TemporaryDirectory() as directory, \
+             patch.dict(os.environ, DISPLAY=":1", ROS_DOMAIN_ID="46"), \
+             patch.object(session, "LOG_ROOT", Path(directory)), \
+             patch.object(session, "running_session", return_value=active), \
+             patch.object(session, "tool_path", side_effect=lambda action, path: path), \
+             patch.object(session, "run_session_tool") as run:
+            session.tool("auto", "tune-mpc", [], expected_session=active["state"])
+        cmd, env, _, state, action = run.call_args.args
+        self.assertEqual(Path(cmd[1]).name, "mpc_tuning_panel.py")
+        self.assertEqual(env["ROS_DOMAIN_ID"], "173")
+        self.assertEqual(env["DISPLAY"], ":0")
+        self.assertEqual(state, active["state"])
+        self.assertEqual(action, "tune-mpc")
+
+    def test_tune_mpc_can_open_without_simulator(self):
+        with TemporaryDirectory() as directory, \
+             patch.dict(os.environ, DISPLAY=":0", ASURT_PROFILE="windows"), \
+             patch.object(session, "LOG_ROOT", Path(directory)), \
+             patch.object(session, "running_session", return_value=None), \
+             patch.object(session, "tool_path", side_effect=lambda action, path: path), \
+             patch.object(session, "run_session_tool") as run:
+            session.tool("auto", "tune-mpc", [])
+        self.assertEqual(Path(run.call_args.args[0][1]).name, "mpc_tuning_panel.py")
+        self.assertIsNone(run.call_args.args[3])
+
     def test_rviz_uses_the_simulators_ros_domain(self):
         active = {"profile": "novnc", "phase": "ready", "display": ":1", "host": "127.0.0.1",
                   "port": 2000, "state": "/tmp/fixture/state.json", "ros_domain_id": 173}

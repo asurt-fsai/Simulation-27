@@ -196,7 +196,8 @@ See the [LeGO-LOAM topic configuration](CARLA/Modules/SLAM/Modules/LiDARMapping/
 | RViz Goal Pose (earlier Dubins build) | `/goal_pose` from RViz, `/odom`, `/planning/goal_pose/cancel` | `/planning/goal_pose/path`, `/planning/goal_pose/status`, `/planning/goal_pose/goal_marker` |
 | SLAM Track Goal (retired) | `/goal_pose` from RViz, `/map/global_cones`, `/slam/cone_map_status`, `/odom`, `/planning/track_goal/cancel` | `/planning/track_goal/path`, `/planning/track_goal/status`, `/planning/track_goal/goal_marker` |
 
-System Manager's **Cancel Goal** publishes the planner-specific cancel topics.
+The installed `asurt cancel-goal` command publishes the planner-specific cancel topics.
+System Manager's **Tune MPC** button opens the independent restart-tuning panel.
 For autonomous driving, choose a bundled planner path or the primary
 `nav_msgs/msg/Path` topic of a registered team planner in **Module Settings →
 Sim Settings → Autonomous planner**. The bundled FS-System-26 Simple and

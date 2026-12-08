@@ -67,9 +67,10 @@ class CollapsibleModuleTests(unittest.TestCase):
         self.assertEqual(views, ["Perception", "SLAM", "Planning", "Control"])
         with patch.object(self.center, "launch_tool") as launch:
             menu.invoke(2)
+            self.center.tool_buttons["Tune MPC"].invoke()
             self.center.tool_buttons["Map Switcher"].invoke()
-            self.assertEqual([call.args for call in launch.call_args_list], [("Planning",), ("Map Switcher",)])
-        self.assertEqual(set(self.center.tool_buttons), {"Quit CARLA", "Release ROS brake", "Cancel Goal", "Map Switcher",
+            self.assertEqual([call.args for call in launch.call_args_list], [("Planning",), ("Tune MPC",), ("Map Switcher",)])
+        self.assertEqual(set(self.center.tool_buttons), {"Quit CARLA", "Release ROS brake", "Tune MPC", "Map Switcher",
                                                         "ROS Bags", "Track Importer", "Weather Editor", "Trackdraw"})
 
     def test_map_switcher_uses_novnc_desktop_without_an_active_simulator(self):

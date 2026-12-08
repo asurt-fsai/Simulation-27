@@ -121,6 +121,8 @@ def main():
                         help="Add verification for startup files from the verified base archives.")
     parser.add_argument("--bridge-binary", type=Path,
                         help="Matching Ubuntu bridge rebuilt from the current bridge sources.")
+    parser.add_argument("--mpc-prefix", type=Path,
+                        help="Verified Ubuntu 22.04 Team MPC installation prefix.")
     parser.add_argument("--cooked-runtime-directory", type=Path,
                         help="Attach the pinned Windows and Ubuntu runtime archives to this channel release.")
     args = parser.parse_args()
@@ -172,6 +174,12 @@ def main():
         overlay = Path(temporary) / "overlay"
         asurt_update.extract(args.base_patch, overlay)
         copy_changed_files(reference, overlay, args.bridge_binary)
+        if args.mpc_prefix:
+            if not (args.mpc_prefix / "lib/mpc_controller/mpc_controller_node").is_file():
+                raise ValueError("Missing built Team MPC executable.")
+            builder.copy(args.mpc_prefix, overlay / "libexec/asurt-mpc")
+        if not (overlay / "libexec/asurt-mpc/lib/mpc_controller/mpc_controller_node").is_file():
+            raise ValueError("The Team MPC registry requires its built package.")
         launchers = builder.REPOSITORY / "CARLA/Simulator/Launchers"
         builder.adapt_launchers(launchers, overlay)
         builder.stage_fs26(overlay)
@@ -179,7 +187,11 @@ def main():
             builder.copy(args.output / name, overlay / "bin" / name)
         builder.copy(builder.REPOSITORY / "ROS_TOPICS.md", overlay / "tools/RViz/ROS_TOPIC_OVERVIEW.md")
         builder.relocate(overlay, builder.REPOSITORY)
-        patched_startup = tuple(path for path in ("bin/inference.py", builder.BRIDGE_EXECUTABLE.as_posix())
+        patched_startup = tuple(path for path in ("bin/inference.py", builder.BRIDGE_EXECUTABLE.as_posix(),
+                                "libexec/asurt-mpc/lib/mpc_controller/mpc_controller_node",
+                                "libexec/asurt-mpc/share/mpc_controller/config/cost.json",
+                                "tools/RViz/mpc_tuning.py", "tools/RViz/mpc_tuning_panel.py",
+                                "tools/RViz/run_bundled_mpc.sh")
                                 if (overlay / path).is_file())
         builder.pack_directory(overlay, patch)
     manifest["stack_patch"] = builder.item(patch)

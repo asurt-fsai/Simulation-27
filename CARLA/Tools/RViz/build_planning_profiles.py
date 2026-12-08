@@ -304,11 +304,19 @@ def configure_control(source, *, mpc=True):
         predicted.update({"Name": "MPC predicted vehicle trajectory (amber)", "Color": "255; 186; 66",
                           "Line Style": "Billboards"})
         predicted["Topic"].update({"Value": "/mpc/predicted_path", "Reliability Policy": "Best Effort"})
+        accepted = deepcopy(predicted)
+        accepted.update({"Name": "MPC received reference (green)", "Color": "30; 235; 185",
+                         "Line Width": .10})
+        accepted["Topic"]["Value"] = "/mpc/reference_path"
+        trace = deepcopy(predicted)
+        trace.update({"Name": "MPC run actual odometry trajectory (blue)", "Color": "65; 160; 255",
+                      "Line Width": .12})
+        trace["Topic"]["Value"] = "/asurt/rviz/mpc_driven_path"
         actions = deepcopy(status)
         actions.update({"Class": "rviz_default_plugins/MarkerArray", "Name": "MPC speed and steering request"})
         actions["Topic"].update({"Value": "/asurt/rviz/mpc_commands", "Depth": 5})
         displays.insert(displays.index(control), group("MPC | predicted trajectory and requested commands",
-                                                       [predicted, actions]))
+                                                       [accepted, predicted, trace, actions]))
     diagnostics = next(group for group in displays
                        if group["Name"].startswith("Diagnostics |"))
     diagnostics["Enabled"] = True

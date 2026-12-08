@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Show the requested MPC speed and steering beside the vehicle in RViz."""
 
-from math import cos, degrees, isfinite, sin
+from collections import deque
+import json
+from math import cos, degrees, hypot, isfinite, sin
 
 from ackermann_msgs.msg import AckermannDriveStamped
 from builtin_interfaces.msg import Duration
-from geometry_msgs.msg import Point
+from geometry_msgs.msg import Point, PoseStamped
+from nav_msgs.msg import Odometry, Path
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from std_msgs.msg import ColorRGBA, Header
+from std_msgs.msg import ColorRGBA, Header, String
 from visualization_msgs.msg import Marker, MarkerArray
 
 
@@ -44,6 +47,41 @@ class MpcCommandView(Node):
         self.markers = self.create_publisher(MarkerArray, "/asurt/rviz/mpc_commands", 5)
         self.create_subscription(AckermannDriveStamped, "/mpc/command_preview", self.receive,
                                  qos_profile_sensor_data)
+        self.trace = self.create_publisher(Path, "/asurt/rviz/mpc_driven_path", 5)
+        self.poses = deque(maxlen=4000)
+        self.run = None
+        self.create_subscription(String, "/mpc/tuning_state", self.tuning, 10)
+        self.create_subscription(Odometry, "/odom", self.odom, qos_profile_sensor_data)
+
+    def tuning(self, message):
+        try:
+            state = json.loads(message.data)
+            run = (state["pid"], state["revision"])
+        except (ValueError, KeyError, TypeError):
+            return
+        if run != self.run:
+            self.poses.clear()
+            self.run = run
+
+    def odom(self, message):
+        if self.run is None or message.header.frame_id != "map":
+            return
+        pose = PoseStamped(header=message.header, pose=message.pose.pose)
+        p = pose.pose.position
+        if not all(isfinite(v) for v in (p.x, p.y, p.z)):
+            return
+        if self.poses:
+            previous = self.poses[-1]
+            q = previous.pose.position
+            stamp = lambda h: h.stamp.sec * 1_000_000_000 + h.stamp.nanosec
+            elapsed = stamp(pose.header) - stamp(previous.header)
+            distance = hypot(p.x - q.x, p.y - q.y)
+            if elapsed < 0 or distance > 10:
+                self.poses.clear()
+            elif elapsed < 100_000_000 or distance < 0.03:
+                return
+        self.poses.append(pose)
+        self.trace.publish(Path(header=message.header, poses=list(self.poses)))
 
     def receive(self, command):
         if markers := command_markers(command):
