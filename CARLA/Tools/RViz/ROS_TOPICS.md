@@ -159,7 +159,7 @@ See the [LeGO-LOAM topic configuration](../../Modules/SLAM/Modules/LiDARMapping/
 | RViz Goal Pose (Dubins) | `/goal_pose` from RViz, `/odom`, `/planning/goal_pose/cancel` | `/planning/goal_pose/path`, `/planning/goal_pose/status`, `/planning/goal_pose/goal_marker` |
 | SLAM Track Goal (Manual) | `/goal_pose` from RViz, `/map/global_cones`, `/slam/cone_map_status`, `/odom`, `/planning/track_goal/cancel` | `/planning/track_goal/path`, `/planning/track_goal/status`, `/planning/track_goal/goal_marker` |
 
-System Manager's **Cancel Goal** publishes the two planner-specific cancel
+The installed `asurt cancel-goal` command publishes the two planner-specific cancel
 topics. Autonomous controllers use the first four planner path topics or the
 primary `nav_msgs/Path` topic of a registered team PathPlanning module. Choose
 the source in **Module Settings → Sim Settings**. Both goal-based

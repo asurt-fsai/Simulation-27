@@ -174,8 +174,9 @@ Testing also builds Team MPC from pinned upstream revision `90747f53b467f17886ae
 on Ubuntu 22.04 ROS Humble, with portable BLASFEO/HPIPM targets and the ASURT
 restart-tuning instrumentation. Select **Team MPC (Restart Tuning)** in System
 Manager (the existing imported MPC remains available but is a different
-controller). Select the planner as usual. Control RViz opens the Tune MPC
-companion. Edit or paste all supported weights, then **Stage for next restart**.
+controller). Select the planner as usual. Open **Tune MPC** directly from
+System Manager → Tools (independent of Control RViz). Edit or paste all supported
+weights, then **Stage for next restart**.
 The running MPC retains its immutable snapshot. Switch Team MPC off, wait for
 it to stop, then on; the new PID and revision identify the next run. A named
 preset only saves a draft. **Clear staged (defaults)** restores bundled costs

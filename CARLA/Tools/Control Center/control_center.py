@@ -26,7 +26,7 @@ from session import (LOG_ROOT, MAP_LABELS, PROFILES, RVIZ_PRESETS, SESSION_REQUI
 MANAGER = RVIZ / "manage.py"
 VIEW_STATE = module_control.CONFIG / "control-center-view.json"
 TOOLS = {
-    "Cancel Goal": "cancel-goal",
+    "Tune MPC": "tune-mpc",
     "Map Switcher": "map-packs",
     "ROS Bags": "ros-bags",
     "Track Importer": "track",
@@ -494,7 +494,7 @@ class ControlCenter:
             if active and action not in ("trackdraw", "ros-bags"):
                 args.extend(["--session-state", active["state"]])
         command = [sys.executable, LAUNCH / "session.py", *args]
-        if args[1] in (*RVIZ_PRESETS, "cancel-goal", "ros-bags"):
+        if args[1] in (*RVIZ_PRESETS, "tune-mpc", "cancel-goal", "ros-bags"):
             command = ["bash", LAUNCH / "ros-parity-env.sh", *command]
         log = LOG_ROOT / "tools" / f"system-manager-{args[1]}.log"
         try:
