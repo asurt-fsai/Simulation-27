@@ -55,7 +55,7 @@ class WorkspaceUpgradeTest(unittest.TestCase):
                 self.assertEqual(selection.read_text(), snapshot)
                 self.assertEqual((installs[1] / successor.relative_to(new) / "node.py").read_text(), "successor")
 
-    def test_packaged_manager_updates_even_with_an_edited_workspace_copy(self):
+    def test_packaged_manager_overwrites_edited_workspace_copy_and_legacy_override(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             entrypoint = Path("Control Center/control_center.py")
@@ -71,9 +71,28 @@ class WorkspaceUpgradeTest(unittest.TestCase):
                     activate(install, root / "current")
                     if name == "first":
                         (root / "workspace/tools" / entrypoint).write_text("local manager edits")
+                        (root / "config/asurt/tool-paths.json").write_text(json.dumps({
+                            "manager": "tools/Control Center/control_center.py",
+                            "map-packs": "custom-map-tool.py",
+                        }))
                 current = root / "current"
                 self.assertEqual((current / "libexec/asurt-stock-tools" / entrypoint).read_text(), "second")
-                self.assertEqual((current / "tools" / entrypoint).read_text(), "local manager edits")
+                self.assertEqual((current / "tools" / entrypoint).read_text(), "second")
+                backups = list((root / "workspace/.asurt-backups").glob("*/tools/Control Center/control_center.py"))
+                self.assertEqual([p.read_text() for p in backups], ["local manager edits"])
+                self.assertEqual(json.loads((root / "config/asurt/tool-paths.json").read_text()),
+                                 {"map-packs": "custom-map-tool.py"})
+                configs = list((root / "workspace/.asurt-backups").glob("*/Settings/tool-paths.json"))
+                self.assertEqual(len(configs), 1)
+                self.assertIn("manager", json.loads(configs[0].read_text()))
+                # Repairing the same installed release must also replace stale
+                # standard manager files, even when the seed hash is unchanged.
+                (current / "tools" / entrypoint).write_text("stale again")
+                settings = root / "config/asurt/tool-paths.json"
+                settings.write_text(json.dumps({"manager": "/custom/manager.py"}))
+                seed_workspace(root, stack, install)
+                self.assertEqual((current / "tools" / entrypoint).read_text(), "second")
+                self.assertEqual(json.loads(settings.read_text()), {"manager": "/custom/manager.py"})
 
     def test_dynamic_props_keep_other_collision_settings(self):
         with tempfile.TemporaryDirectory() as directory:

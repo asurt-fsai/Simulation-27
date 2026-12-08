@@ -129,6 +129,10 @@ The workspace uses symlink installs for development builds. Saving the same loca
 Module Settings restarts the module after a Python edit. Rebuild after changing compiled code
 or package metadata. Updates preserve workspace edits. If both the workspace and release changed
 the same file, review the incoming version under `workspace/.asurt-updates/`.
+The standard System Manager and its shipped helpers are release-managed: updates
+and repairs replace older workspace copies, backing up local edits under
+`.asurt-backups`. A legacy override pointing to the standard workspace manager
+is reset to the bundled entrypoint; unrelated tool overrides are retained.
 Installer updates keep module selections and switches in `Settings/` and
 leave local build directories in place. A module selected as **Local**
 continues to use its selected executable after an upgrade.
