@@ -16,6 +16,24 @@ with patch.dict(sys.modules, {"carla": SimpleNamespace(), "yaml": SimpleNamespac
 
 
 class ToolProfileTest(unittest.TestCase):
+    def test_portable_stock_tool_does_not_use_stale_workspace_file(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            relative = Path("RViz/mpc_tuning_panel.py")
+            workspace = root / "tools" / relative
+            bundled = root / "libexec/asurt-stock-tools" / relative
+            for path, text in ((workspace, "stale"), (bundled, "release")):
+                path.parent.mkdir(parents=True)
+                path.write_text(text)
+            with patch.object(session, "ROOT", root), patch.object(session, "TOOLS", root / "tools"), \
+                 patch.dict(os.environ, ASURT_PORTABLE="1"):
+                self.assertEqual(session.stock_tool(relative), bundled)
+                bundled.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    session.stock_tool(relative)
+                os.environ.pop("ASURT_PORTABLE")
+                self.assertEqual(session.stock_tool(relative), workspace)
+
     def test_portable_supervisor_prefers_the_same_bundled_registry_as_manager(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

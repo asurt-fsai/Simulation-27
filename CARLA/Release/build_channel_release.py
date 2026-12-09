@@ -191,7 +191,9 @@ def main():
                                 "libexec/asurt-mpc/lib/mpc_controller/mpc_controller_node",
                                 "libexec/asurt-mpc/share/mpc_controller/config/cost.json",
                                 "tools/RViz/mpc_tuning.py", "tools/RViz/mpc_tuning_panel.py",
-                                "tools/RViz/run_bundled_mpc.sh")
+                                "tools/RViz/run_bundled_mpc.sh", "tools/RViz/module_control.py",
+                                "tools/RViz/module_inputs.py", "tools/RViz/module-entry.sh",
+                                "tools/Control Center/control_center.py")
                                 if (overlay / path).is_file())
         builder.pack_directory(overlay, patch)
     manifest["stack_patch"] = builder.item(patch)

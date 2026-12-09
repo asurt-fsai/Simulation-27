@@ -130,7 +130,7 @@ class WorkspaceUpgradeTest(unittest.TestCase):
                      "manage.py", "module-entry.sh")
             (stack / rviz).mkdir(parents=True)
             install.mkdir()
-            for name in (*files, "custom.py"):
+            for name in files:
                 (stack / rviz / name).write_text("new " + name)
             with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(root / "config")}):
                 seed_workspace(root, stack, install)
@@ -153,6 +153,32 @@ class WorkspaceUpgradeTest(unittest.TestCase):
                 self.assertEqual((workspace / "custom.py").read_text(), "old custom.py")
                 self.assertEqual(json.loads((config / "modules.json").read_text()), switches)
                 self.assertEqual(json.loads((config / "module-sources.json").read_text()), sources)
+
+    def test_all_shipped_tool_directories_refresh_but_new_custom_files_survive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stack, install = root / "stack", root / "install"
+            install.mkdir()
+            paths = [Path("tools") / folder / "entry.py" for folder in (
+                "Control Center", "RViz", "ROS Bags", "Track Importer", "Weather Editor", "Trackdraw", "MCP")]
+            paths += [Path("Simulation/Systems/Control/Launch/controller.sh")]
+            (install / "Simulation/Systems/Control").mkdir(parents=True)
+            for relative in paths:
+                (stack / relative.parent).mkdir(parents=True, exist_ok=True)
+                (stack / relative).write_text("release-owned")
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(root / "config")}):
+                seed_workspace(root, stack, install)
+                activate(install, root / "current")
+                for relative in paths:
+                    (root / "workspace" / relative).write_text("stale")
+                custom = root / "workspace/tools/RViz/team-custom.py"
+                custom.write_text("user-owned")
+                seed_workspace(root, stack, install)
+                for relative in paths:
+                    self.assertEqual((root / "workspace" / relative).read_text(), "release-owned")
+                    backups = list((root / "workspace/.asurt-backups").glob("*/" + relative.as_posix()))
+                    self.assertEqual([b.read_text() for b in backups], ["stale"])
+                self.assertEqual(custom.read_text(), "user-owned")
 
     def test_dynamic_props_keep_other_collision_settings(self):
         with tempfile.TemporaryDirectory() as directory:

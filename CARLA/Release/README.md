@@ -82,7 +82,10 @@ For example:
 Tool keys include `track`, `weather`, `trackdraw`, `manager`, `map-packs`, `ros-bags`, `rviz`,
 `zed-rviz`, and `planning-rviz`. Reopen the tool after saving a path change.
 
-- Edit a tool under `tools/` or in `Simulation/CARLA/Launchers/`. Reopen the tool to load the edits.
+- Standard tools and launchers are refreshed on upgrades and repairs. Keep custom tools
+  in separate files and register an explicit tool path where supported; keep custom
+  controller and planner builds registered in Module Settings. The stock Tune MPC
+  panel and controller launcher always use release-owned code.
 - In **Module Settings**, select a module and click **Open selected source**. After editing, click
   **Build** to compile from that folder. The supervisor switches that module and restarts any active
   dependent modules. Select **Use bundled build** to switch back.

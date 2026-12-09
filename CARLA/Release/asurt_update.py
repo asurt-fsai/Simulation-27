@@ -46,6 +46,8 @@ EDITABLE = (
     SYSTEMS / "Common/ROSUnderlays/fs-system-26-test-build/src",
 )
 TEXT_TYPES = {".py", ".sh", ".rviz", ".yaml", ".yml", ".urdf", ".dsv"}
+RELEASE_TOOL_DIRS = {"Control Center", "RViz", "ROS Bags", "Track Importer",
+                     "Weather Editor", "Trackdraw", "MCP"}
 SHIP = {
     "linux": "CarlaUE4/Binaries/Linux/CarlaUE4-Linux-Shipping",
     "windows": "WindowsNoEditor/CarlaUE4/Binaries/Win64/CarlaUE4-Win64-Shipping.exe",
@@ -461,15 +463,15 @@ def seed_workspace(root, stack, installation):
             location = file.relative_to(stack)
             key = location.as_posix()
             target = workspace / location
-            # System Manager and its shipped helpers must stay in sync with the
-            # launcher and release. Preserve edits in the backup, not in the
-            # active standard manager, even when repairing the same release.
-            manager_file = (location.is_relative_to("tools/Control Center")
-                            or location in {Path("tools/RViz") / name for name in (
-                                "modules.conf", "module_control.py", "module_inputs.py",
-                                "manage.py", "module-entry.sh",
-                                "mpc_tuning.py", "mpc_tuning_panel.py", "run_bundled_mpc.sh")})
-            managed = manager_file or (refreshing and (
+            # Release tools and standard launchers are a versioned contract,
+            # not implicit local overrides. Back up edits even on same-tag
+            # repairs; files not shipped by the release are never touched.
+            parts = location.parts
+            stock_tool = len(parts) > 2 and parts[0] == "tools" and parts[1] in RELEASE_TOOL_DIRS
+            stock_launch = (location.is_relative_to("Simulation/CARLA/Launchers")
+                            or any(location.is_relative_to(SYSTEMS / group / "Launch")
+                                   for group in ("SLAM", "PathPlanning", "Control")))
+            managed = stock_tool or stock_launch or (refreshing and (
                 location.is_relative_to(SYSTEMS / "Perception")
                 or location.is_relative_to("Simulation/CARLA")))
             raw = file.read_bytes()
