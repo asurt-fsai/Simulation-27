@@ -186,7 +186,14 @@ it to stop, then on; the new PID and revision identify the next run. A named
 preset only saves a draft. **Clear staged (defaults)** restores bundled costs
 on the next restart. Staged weights persist under the user's settings root
 until explicitly replaced or cleared. The original cost.json is never edited.
-The first editor omits inactive legacy cost fields and non-weight settings.
+The editor includes reference velocity (m/s), which the solver caps at the
+configured velocity bound (18 m/s in the pinned bundled configuration).
+Zero reference velocity uses that bound. The three legacy fields
+`weight_state`, `weight_control`, and `weight_slack` are editable and persisted
+for configuration parity, but the pinned upstream solver does not consume
+them in its cost calculations; tune the individual q/r/slack costs instead.
+Schema-1 presets load with the bundled defaults for these four added fields;
+new saves use schema 2 without rewriting old presets.
 Use the **MPC comparison** ROS Bags preset to record the active cost snapshot,
 solver state, reference, prediction, actual motion and commands.
 For a bridge-only C++ update, rebuild the telemetry node against the released

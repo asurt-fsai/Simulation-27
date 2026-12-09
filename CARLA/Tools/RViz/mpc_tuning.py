@@ -8,8 +8,16 @@ import re
 import tempfile
 
 CONTROLLER = "asurt-team-mpc-90747f53"
-SCHEMA = 1
+SCHEMA = 2
+TELEMETRY_SCHEMA = 1
+ADDED_FIELDS = {
+    "weight_state": "State weight (legacy, unused)",
+    "weight_control": "Control weight (legacy, unused)",
+    "weight_slack": "Slack weight (legacy, unused)",
+    "ref_velocity": "Reference speed (m/s)",
+}
 FIELDS = {
+    **ADDED_FIELDS,
     "q_c": "Contouring error", "q_c_N_mult": "Terminal contour multiplier",
     "q_l": "Lag error", "q_vs": "Velocity tracking", "q_mu": "Heading alignment",
     "r_delta": "Steering angle", "r_dD": "Acceleration rate",
@@ -17,6 +25,8 @@ FIELDS = {
     "sc_lin_track": "Track slack linear",
 }
 POSITIVE = {"q_c", "q_c_N_mult", "r_dD", "r_dDelta", "sc_quad_track"}
+LEGACY_FIELDS = set(FIELDS) - set(ADDED_FIELDS)
+MAX_VALUES = {"weight_slack": 1e12, "ref_velocity": 100.0}
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
 def digest(value):
@@ -44,8 +54,9 @@ def validate(values):
     if not isinstance(values, dict) or set(values) != set(FIELDS):
         raise ValueError("Provide the complete supported weight set, with no unknown fields.")
     for key, value in values.items():
-        if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 1e8:
-            raise ValueError(f"{key}: expected a finite weight between 0 and 1e8.")
+        maximum = MAX_VALUES.get(key, 1e8)
+        if type(value) not in (int, float) or not 0 <= value <= maximum or not math.isfinite(value):
+            raise ValueError(f"{key}: expected a finite value between 0 and {maximum:g}.")
         if key in POSITIVE and value <= 0:
             raise ValueError(f"{key}: must be positive.")
     if values["q_c"] * values["q_c_N_mult"] > 1e8:
@@ -57,10 +68,16 @@ def record(default, values, name):
 def check_record(default, value):
     if not isinstance(value, dict):
         raise ValueError("Invalid preset record.")
-    if (value.get("schema"), value.get("controller"), value.get("default_digest")) != (
-            SCHEMA, CONTROLLER, digest(default)):
+    if (value.get("controller"), value.get("default_digest")) != (CONTROLLER, digest(default)):
         raise ValueError("Preset incompatible with this bundled controller/configuration.")
-    return validate(value.get("weights"))
+    fields = value.get("weights")
+    if value.get("schema") == 1 and isinstance(fields, dict) and set(fields) == LEGACY_FIELDS:
+        # Old snapshots used these exact bundled defaults for the four fields.
+        # Upgrade on read without modifying the original preset or staged file.
+        return validate({**{key: default[key] for key in ADDED_FIELDS}, **fields})
+    if value.get("schema") != SCHEMA:
+        raise ValueError("Unsupported or incomplete MPC preset schema.")
+    return validate(fields)
 def preset_path(root, name):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,63}", name):
         raise ValueError("Preset name must be 1–64 letters, numbers, spaces, underscores or hyphens.")

@@ -15,9 +15,14 @@ class Panel:
     def __init__(self, root, node):
         self.root, self.node = root, node
         root.title("Tune MPC — apply on restart")
-        root.minsize(640, 500)
+        root.minsize(720, 620)
         self.store = tuning.settings_root()
         self.default = tuning.read_json(tuning.default_path())
+        try:
+            speed_cap = tuning.read_json(tuning.default_path().with_name("bounds.json"))["v_max"]
+            speed_note = f"Bundled speed bound: {speed_cap:g} m/s. Higher reference speeds are capped."
+        except (OSError, ValueError, KeyError, TypeError):
+            speed_note = "Reference speed is capped by the controller's configured bounds."
         self.active, self.received = None, 0.0
         self.feedback = {}
         self.draft, self.current = {}, {}
@@ -31,7 +36,7 @@ class Panel:
         ttk.Label(frame, textvariable=self.pending, wraplength=610).pack(anchor="w", pady=4)
         table = ttk.Frame(frame)
         table.pack(fill="x")
-        for col, text in enumerate(("Weight", "Active (read-only)", "Draft")):
+        for col, text in enumerate(("Parameter", "Active (read-only)", "Draft")):
             ttk.Label(table, text=text).grid(row=0, column=col, sticky="w", padx=6)
         for row, (key, label) in enumerate(tuning.FIELDS.items(), 1):
             ttk.Label(table, text=f"{key} — {label}").grid(row=row, column=0, sticky="w", padx=6)
@@ -39,6 +44,8 @@ class Panel:
             self.draft[key] = tk.StringVar(value=str(self.default[key]))
             ttk.Label(table, textvariable=self.current[key], width=18).grid(row=row,column=1)
             ttk.Entry(table, textvariable=self.draft[key], width=18).grid(row=row,column=2)
+        ttk.Label(frame, text=speed_note + " 0 uses the speed bound. Legacy weights are saved but do not affect the pinned solver.",
+                  wraplength=690).pack(anchor="w", pady=(5, 0))
         buttons = ttk.Frame(frame)
         buttons.pack(fill="x", pady=8)
         self.apply = ttk.Button(buttons, text="Stage for next restart", command=self.stage, state="disabled")
@@ -79,7 +86,7 @@ class Panel:
     def receive(self, message):
         try:
             data = json.loads(message.data)
-            if data.get("schema") != tuning.SCHEMA:
+            if data.get("schema") != tuning.TELEMETRY_SCHEMA:
                 return
             if not {"controller", "revision", "pid", "status", "cost"} <= data.keys():
                 return
@@ -132,7 +139,7 @@ class Panel:
         if not self.connected(): raise ValueError("No unique compatible active controller.")
         self.fill(tuning.weights(self.active["cost"]))
     def bulk(self):
-        value = simpledialog.askstring("Bulk weights","Paste complete JSON weight object:",parent=self.root)
+        value = simpledialog.askstring("Bulk parameters","Paste a complete JSON object of the editable parameters:",parent=self.root)
         if value: self.fill(json.loads(value))
     def refresh_presets(self):
         self.selector.configure(values=sorted(p.stem for p in (self.store/"named").glob("*.json")))

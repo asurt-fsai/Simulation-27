@@ -84,6 +84,8 @@ def main(prefix):
             values=tuning.weights(default)
             values["q_c"]*=1.25
             values["r_dDelta"]*=1.2
+            values.update(weight_state=2.0, weight_control=3.0,
+                          weight_slack=2e9, ref_velocity=12.0)
             tuning.stage(root,default,values)
             count=len(states)
             after=wait_state(lambda s:len(states)>count)
@@ -98,6 +100,8 @@ def main(prefix):
             assert changed["cost"]==tuning.read_json(path2)
             assert changed["cost"]["q_c"]==values["q_c"]
             assert changed["cost"]["r_dDelta"]==values["r_dDelta"]
+            for key in tuning.ADDED_FIELDS:
+                assert changed["cost"][key] == values[key]
             assert node.count_publishers("/drive")==0
             # Stimulate the actual compiled solver with a curved path in this isolated
             # domain. Report status separately from closed-loop CARLA acceptance.
