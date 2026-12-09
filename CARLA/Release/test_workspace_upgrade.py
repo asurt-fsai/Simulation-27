@@ -94,6 +94,33 @@ class WorkspaceUpgradeTest(unittest.TestCase):
                 self.assertEqual((current / "tools" / entrypoint).read_text(), "second")
                 self.assertEqual(json.loads(settings.read_text()), {"manager": "/custom/manager.py"})
 
+    def test_legacy_portable_manager_override_is_migrated_without_deleting_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stack = root / "stack"
+            install = root / "install"
+            install.mkdir()
+            entry = Path("tools/Control Center/control_center.py")
+            (stack / entry.parent).mkdir(parents=True)
+            (stack / entry).write_text("Tune MPC")
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(root / "config")}):
+                seed_workspace(root, stack, install)
+                workspace = root / "workspace"
+                portable = workspace / entry.with_name("control_center_portable.py")
+                portable.write_text("Cancel Goal")
+                settings = root / "config/asurt/tool-paths.json"
+                for override in (str(portable.relative_to(workspace)), str(portable)):
+                    original = {"manager": override, "map-packs": "custom.py"}
+                    settings.write_text(json.dumps(original))
+                    seed_workspace(root, stack, install)
+                    self.assertEqual(json.loads(settings.read_text()), {"map-packs": "custom.py"})
+                    self.assertEqual(portable.read_text(), "Cancel Goal")
+                    self.assertEqual((workspace / entry).read_text(), "Tune MPC")
+                backups = list((workspace / ".asurt-backups").glob("*/Settings/tool-paths.json"))
+                self.assertEqual(len(backups), 2)
+                self.assertEqual({json.loads(p.read_text())["manager"] for p in backups},
+                                 {str(portable.relative_to(workspace)), str(portable)})
+
     def test_dynamic_props_keep_other_collision_settings(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

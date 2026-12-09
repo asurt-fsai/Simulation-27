@@ -464,7 +464,9 @@ def seed_workspace(root, stack, installation):
             # System Manager and its shipped helpers must stay in sync with the
             # launcher and release. Preserve edits in the backup, not in the
             # active standard manager, even when repairing the same release.
-            manager_file = location.is_relative_to("tools/Control Center")
+            manager_file = (location.is_relative_to("tools/Control Center")
+                            or location in {Path("tools/RViz") / name for name in (
+                                "mpc_tuning.py", "mpc_tuning_panel.py", "run_bundled_mpc.sh")})
             managed = manager_file or (refreshing and (
                 location.is_relative_to(SYSTEMS / "Perception")
                 or location.is_relative_to("Simulation/CARLA")))
@@ -532,9 +534,9 @@ def seed_workspace(root, stack, installation):
                 file.write("{}\n")
         except FileExistsError:
             pass
-    # Older installations registered the ordinary workspace manager as a tool
-    # override. Prefer the release-owned entrypoint again; unrelated custom
-    # tools and explicitly separate manager implementations remain untouched.
+    # Older installations registered the ordinary workspace manager or its
+    # portable compatibility copy as a tool override. Prefer the release-owned
+    # entrypoint again, retaining the legacy source and unrelated custom tools.
     manager_entry = Path("tools/Control Center/control_center.py")
     if (stack / manager_entry).is_file():
         settings = config / "tool-paths.json"
@@ -542,7 +544,8 @@ def seed_workspace(root, stack, installation):
         manager = paths.get("manager") if isinstance(paths, dict) else None
         if isinstance(manager, str) and manager.strip():
             selected = (workspace / Path(manager).expanduser()).resolve()
-            if selected == (workspace / manager_entry).resolve():
+            legacy_entries = (manager_entry, manager_entry.with_name("control_center_portable.py"))
+            if selected in {(workspace / entry).resolve() for entry in legacy_entries}:
                 backup = backup_root / "Settings/tool-paths.json"
                 backup.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(settings, backup)
