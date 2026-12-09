@@ -466,6 +466,8 @@ def seed_workspace(root, stack, installation):
             # active standard manager, even when repairing the same release.
             manager_file = (location.is_relative_to("tools/Control Center")
                             or location in {Path("tools/RViz") / name for name in (
+                                "modules.conf", "module_control.py", "module_inputs.py",
+                                "manage.py", "module-entry.sh",
                                 "mpc_tuning.py", "mpc_tuning_panel.py", "run_bundled_mpc.sh")})
             managed = manager_file or (refreshing and (
                 location.is_relative_to(SYSTEMS / "Perception")

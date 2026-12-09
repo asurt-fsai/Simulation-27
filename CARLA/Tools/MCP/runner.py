@@ -25,10 +25,11 @@ LAUNCHERS = ROOT / "Simulation/CARLA/Launchers"
 MCP_BIN = ROOT / "libexec/asurt-mcp"
 IMPORTER = MCP_BIN / "import_cone_track.py"
 OUTPUT = STATE / "mcp"
-sys.path[:0] = [str(LAUNCHERS), str(ROOT / "tools/RViz"), str(ROOT / "tools/Weather Editor")]
+sys.path[:0] = [str(LAUNCHERS), str(ROOT / "tools/Weather Editor")]
+from session import MAP_LABELS, PROFILES, process_start, running_session, module_registry_directory
+sys.path.insert(0, str(module_registry_directory(ROOT)))
 
 from module_control import CONFIG, definitions, live_states, module_plan, module_sources
-from session import MAP_LABELS, PROFILES, process_start, running_session
 from weather_control import CAMERA_PRESETS, camera_heading, read_status, scene_preset, set_weather_fields
 
 

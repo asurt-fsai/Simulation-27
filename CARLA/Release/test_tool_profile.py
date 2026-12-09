@@ -16,6 +16,22 @@ with patch.dict(sys.modules, {"carla": SimpleNamespace(), "yaml": SimpleNamespac
 
 
 class ToolProfileTest(unittest.TestCase):
+    def test_portable_supervisor_prefers_the_same_bundled_registry_as_manager(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            tools = root / "tools"
+            stale = tools / "RViz"
+            bundled = root / "libexec/asurt-stock-tools/RViz"
+            stale.mkdir(parents=True)
+            bundled.mkdir(parents=True)
+            (stale / "modules.conf").write_text("old registry")
+            (bundled / "modules.conf").write_text("control_team_mpc")
+            with patch.object(session, "ROOT", root), patch.object(session, "TOOLS", tools), \
+                 patch.dict(os.environ, ASURT_PORTABLE="1"):
+                self.assertEqual(session.module_registry_directory(), bundled)
+                os.environ.pop("ASURT_PORTABLE")
+                self.assertEqual(session.module_registry_directory(), stale)
+
     def test_tune_mpc_opens_independently_in_active_domain(self):
         active = {"profile": "windows", "phase": "ready", "display": ":0", "host": "127.0.0.1",
                   "port": 2000, "state": "/tmp/fixture/state.json", "ros_domain_id": 173}

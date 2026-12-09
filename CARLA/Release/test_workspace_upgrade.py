@@ -121,6 +121,39 @@ class WorkspaceUpgradeTest(unittest.TestCase):
                 self.assertEqual({json.loads(p.read_text())["manager"] for p in backups},
                                  {str(portable.relative_to(workspace)), str(portable)})
 
+    def test_stale_registry_and_control_helpers_are_refreshed_on_repair(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stack, install = root / "stack", root / "install"
+            rviz = Path("tools/RViz")
+            files = ("modules.conf", "module_control.py", "module_inputs.py",
+                     "manage.py", "module-entry.sh")
+            (stack / rviz).mkdir(parents=True)
+            install.mkdir()
+            for name in (*files, "custom.py"):
+                (stack / rviz / name).write_text("new " + name)
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(root / "config")}):
+                seed_workspace(root, stack, install)
+                activate(install, root / "current")
+                workspace = root / "workspace" / rviz
+                for name in (*files, "custom.py"):
+                    (workspace / name).write_text("old " + name)
+                config = root / "config/asurt"
+                switches = {"enabled": {"control_team_mpc": True}, "version": 1}
+                (config / "modules.json").write_text(json.dumps(switches))
+                sources = {"my_local": {"binary": "/custom/controller"}}
+                (config / "module-sources.json").write_text(json.dumps(sources))
+                seed_workspace(root, stack, install)
+                for name in files:
+                    self.assertEqual((workspace / name).read_text(), "new " + name)
+                    self.assertEqual((install / "libexec/asurt-stock-tools/RViz" / name).read_text(),
+                                     (workspace / name).read_text())
+                    backups = list((root / "workspace/.asurt-backups").glob("*/tools/RViz/" + name))
+                    self.assertEqual([b.read_text() for b in backups], ["old " + name])
+                self.assertEqual((workspace / "custom.py").read_text(), "old custom.py")
+                self.assertEqual(json.loads((config / "modules.json").read_text()), switches)
+                self.assertEqual(json.loads((config / "module-sources.json").read_text()), sources)
+
     def test_dynamic_props_keep_other_collision_settings(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

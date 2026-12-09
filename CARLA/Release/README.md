@@ -133,6 +133,10 @@ The standard System Manager and its shipped helpers are release-managed: updates
 and repairs replace older workspace copies, backing up local edits under
 `.asurt-backups`. A legacy override pointing to the standard workspace manager
 is reset to the bundled entrypoint; unrelated tool overrides are retained.
+The module registry and its control helpers are also release-managed. System
+Manager and the portable simulator supervisor use the same bundled registry;
+module settings and switches remain in the user configuration. Restart a
+simulator session that was already running before installing the update.
 Installer updates keep module selections and switches in `Settings/` and
 leave local build directories in place. A module selected as **Local**
 continues to use its selected executable after an upgrade.

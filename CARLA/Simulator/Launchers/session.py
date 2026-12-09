@@ -69,6 +69,15 @@ class RendererStartupError(RuntimeError):
     """The owned Linux renderer exited before the session reached ready."""
 
 
+def module_registry_directory(root=None):
+    """Use the same release-owned module contract as System Manager."""
+    root = ROOT if root is None else Path(root)
+    bundled = root / "libexec/asurt-stock-tools/RViz"
+    if os.environ.get("ASURT_PORTABLE") and bundled.is_dir():
+        return bundled
+    return root / "tools/RViz"
+
+
 def windows_host():
     with contextlib.suppress(OSError, subprocess.SubprocessError):
         mode = subprocess.check_output(["wslinfo", "--networking-mode"], text=True, timeout=5).strip()
@@ -382,7 +391,7 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
         except BlockingIOError:
             raise RuntimeError(f"ROS domain {domain} is in use by ASURT bag playback. Stop playback or choose a different domain.") from None
 
-        sys.path.insert(0, str(TOOLS / "RViz"))
+        sys.path.insert(0, str(module_registry_directory()))
         from module_control import CONFIG, CONTROL_COMMAND_TOPIC, CONTROL_REFERENCE_TOPIC, module_plan
         from controller_relay import ControllerRelay
         from managed_modules import ManagedModules, PlannerActivity

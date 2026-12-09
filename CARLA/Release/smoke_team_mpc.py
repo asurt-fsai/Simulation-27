@@ -6,18 +6,22 @@ import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import replace
 from math import sin, cos
+from unittest.mock import patch
 
 # The caller provides a ROS Humble environment. This domain is isolated from ASURT.
 os.environ["ROS_DOMAIN_ID"] = "197"
 os.environ["ROS_LOCALHOST_ONLY"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Tools/RViz"))
 import mpc_tuning as tuning
+import module_control as modules
 import rclpy
 from rclpy.node import Node
 from std_msgs.msg import String
 from nav_msgs.msg import Path as RosPath, Odometry
 from geometry_msgs.msg import PoseStamped
+from rosgraph_msgs.msg import Clock
 
 def main(prefix):
     prefix = prefix.resolve()
@@ -28,7 +32,8 @@ def main(prefix):
     states = []
     sub = node.create_subscription(String, "/mpc/tuning_state", lambda msg: states.append(json.loads(msg.data)), 10)
     odom_pub = node.create_publisher(Odometry, "/odom", 10)
-    path_pub = node.create_publisher(RosPath, "/planning/classical/path", 10)
+    path_pub = node.create_publisher(RosPath, modules.CONTROL_REFERENCE_TOPIC, 10)
+    clock_pub = node.create_publisher(Clock, "/clock", 10)
     predictions = []
     pred_sub = node.create_subscription(RosPath, "/mpc/predicted_path", lambda msg: predictions.append(len(msg.poses)), 10)
     process = None
@@ -41,16 +46,17 @@ def main(prefix):
                 process.kill()
                 process.wait()
             process = None
-    def start(path, revision):
+    def start():
         nonlocal process
-        process = subprocess.Popen([str(prefix/"lib/mpc_controller/mpc_controller_node"), "--ros-args",
-            "-p", "costs_path:="+str(path), "-p", "asurt_tuning_revision:="+revision,
-            "-p", "csv_enabled:=false", "-r", "/drive:=/asurt_mpc_smoke/command"], env=env)
+        process = subprocess.Popen(command, env=env, cwd=fixture)
+    def tick_clock():
+        clock_pub.publish(Clock(clock=node.get_clock().now().to_msg()))
     def wait_state(predicate, timeout=15):
         deadline = time.monotonic()+timeout
         while time.monotonic()<deadline:
             if process.poll() is not None:
                 raise RuntimeError(f"MPC exited {process.returncode}")
+            tick_clock()
             rclpy.spin_once(node, timeout_sec=.1)
             if states and predicate(states[-1]):
                 return states[-1]
@@ -74,10 +80,32 @@ def main(prefix):
         path_pub.publish(path)
     try:
         with tempfile.TemporaryDirectory() as temp:
-            root=Path(temp)
+            fixture=Path(temp)
+            installed=fixture/"installed"
+            (installed/"libexec").mkdir(parents=True)
+            (installed/"libexec/asurt-mpc").symlink_to(prefix, target_is_directory=True)
+            (installed/"tools").mkdir()
+            (installed/"tools/RViz").symlink_to(Path(tuning.__file__).resolve().parent,
+                                                target_is_directory=True)
+            config=fixture/"config"
+            root=config/"asurt/mpc-presets"
+            env.update(ASURT_ROOT=str(installed), XDG_CONFIG_HOME=str(config),
+                       XDG_CACHE_HOME=str(fixture/"cache"))
+            # Exercise the packaged registry entry and the production launch
+            # command, including both relay remaps and the startup snapshot.
+            registry=fixture/"modules.conf"
+            registry.write_text(next(line for line in modules.REGISTRY.read_text().splitlines()
+                                     if line.startswith("control_team_mpc|"))+"\n")
+            with patch.object(modules, "ROOT", installed), patch.object(modules, "REGISTRY", registry), \
+                 patch.dict(os.environ, XDG_CACHE_HOME=str(fixture/"cache")):
+                selected, = modules.shipped_modules()
+                command=replace(selected, controller_relay=True,
+                                arguments=("--ros-args", "-p", "csv_enabled:=false", "--")).command()
+            assert modules.CONTROL_REFERENCE_TOPIC in " ".join(command)
+            assert modules.CONTROL_COMMAND_TOPIC in " ".join(command)
             default=tuning.read_json(prefix/"share/mpc_controller/config/cost.json")
             path,rev=tuning.startup_snapshot(root,default)
-            start(path,rev)
+            start()
             baseline=wait_state(lambda s:s["revision"]==rev)
             assert baseline["cost"]==tuning.read_json(path)
             assert node.count_publishers("/drive")==0
@@ -94,7 +122,7 @@ def main(prefix):
             stop()
             states.clear()
             path2,rev2=tuning.startup_snapshot(root,default)
-            start(path2,rev2)
+            start()
             changed=wait_state(lambda s:s["revision"]==rev2)
             assert changed["pid"]!=baseline["pid"] and rev2!=rev
             assert changed["cost"]==tuning.read_json(path2)
@@ -108,6 +136,7 @@ def main(prefix):
             publish_input()
             deadline=time.monotonic()+8
             while time.monotonic()<deadline:
+                tick_clock()
                 rclpy.spin_once(node,timeout_sec=.1)
                 if process.poll() is not None: raise RuntimeError("MPC exited during solve")
                 if states and states[-1]["status"] in ("solved","solver_degraded") and predictions:
@@ -116,9 +145,11 @@ def main(prefix):
                     publish_input()
             if not predictions or states[-1]["status"] not in ("solved","solver_degraded"):
                 raise RuntimeError("No solver prediction produced")
+            assert node.count_publishers("/drive")==0
+            assert node.count_publishers(modules.CONTROL_COMMAND_TOPIC)==1
             print("MPC restart smoke verified:",json.dumps({"baseline":rev,"changed":rev2,
                 "status":states[-1]["status"],"solver_status":states[-1]["solver_status"],
-                "prediction_points":predictions[-1]}))
+                "prediction_points":predictions[-1],"managed_launcher":True}))
     finally:
         stop()
         node.destroy_node()
