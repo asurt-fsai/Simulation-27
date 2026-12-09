@@ -84,12 +84,16 @@ def main(prefix):
             installed=fixture/"installed"
             (installed/"libexec").mkdir(parents=True)
             (installed/"libexec/asurt-mpc").symlink_to(prefix, target_is_directory=True)
-            (installed/"tools").mkdir()
-            (installed/"tools/RViz").symlink_to(Path(tuning.__file__).resolve().parent,
-                                                target_is_directory=True)
+            # Simulate an older, stale editable workspace on the Legion.
+            (installed/"tools/RViz").mkdir(parents=True)
+            (installed/"tools/RViz/run_bundled_mpc.sh").write_text("exit 99\n")
+            (installed/"tools/RViz/mpc_tuning.py").write_text("raise RuntimeError('stale workspace')\n")
+            (installed/"libexec/asurt-stock-tools").mkdir()
+            bundled = installed/"libexec/asurt-stock-tools/RViz"
+            bundled.symlink_to(Path(tuning.__file__).resolve().parent, target_is_directory=True)
             config=fixture/"config"
             root=config/"asurt/mpc-presets"
-            env.update(ASURT_ROOT=str(installed), XDG_CONFIG_HOME=str(config),
+            env.update(ASURT_ROOT=str(installed), ASURT_PORTABLE="1", XDG_CONFIG_HOME=str(config),
                        XDG_CACHE_HOME=str(fixture/"cache"))
             # Exercise the packaged registry entry and the production launch
             # command, including both relay remaps and the startup snapshot.
@@ -97,12 +101,13 @@ def main(prefix):
             registry.write_text(next(line for line in modules.REGISTRY.read_text().splitlines()
                                      if line.startswith("control_team_mpc|"))+"\n")
             with patch.object(modules, "ROOT", installed), patch.object(modules, "REGISTRY", registry), \
-                 patch.dict(os.environ, XDG_CACHE_HOME=str(fixture/"cache")):
+                 patch.dict(os.environ, ASURT_PORTABLE="1", XDG_CACHE_HOME=str(fixture/"cache")):
                 selected, = modules.shipped_modules()
                 command=replace(selected, controller_relay=True,
                                 arguments=("--ros-args", "-p", "csv_enabled:=false", "--")).command()
             assert modules.CONTROL_REFERENCE_TOPIC in " ".join(command)
             assert modules.CONTROL_COMMAND_TOPIC in " ".join(command)
+            assert str(bundled/"run_bundled_mpc.sh") in command
             default=tuning.read_json(prefix/"share/mpc_controller/config/cost.json")
             path,rev=tuning.startup_snapshot(root,default)
             start()

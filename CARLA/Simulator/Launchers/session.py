@@ -78,6 +78,18 @@ def module_registry_directory(root=None):
     return root / "tools/RViz"
 
 
+def stock_tool(relative):
+    """Portable entrypoints use shipped code, not the editable workspace."""
+    relative = Path(relative)
+    bundled = ROOT / "libexec/asurt-stock-tools"
+    if os.environ.get("ASURT_PORTABLE") and bundled.is_dir():
+        path = bundled / relative
+        if not path.is_file():
+            raise FileNotFoundError(f"Missing release tool {path}; repair ASURT.")
+        return path
+    return TOOLS / relative
+
+
 def windows_host():
     with contextlib.suppress(OSError, subprocess.SubprocessError):
         mode = subprocess.check_output(["wslinfo", "--networking-mode"], text=True, timeout=5).strip()
@@ -325,7 +337,7 @@ def capture_fixture(world, run_dir):
 
 def install_course(session, world, log, acceptance, env, flat):
     endpoint = ["--host", session["host"], "--port", str(session["port"])]
-    importer = [PYTHON, TOOLS / "Track Importer/import_cone_track.py", *endpoint]
+    importer = [PYTHON, stock_tool("Track Importer/import_cone_track.py"), *endpoint]
     verifier = [PYTHON, EVIDENCE / "verify_fsai_runtime_cones.py", *endpoint]
     origin = flat["course_origin"] if flat else {"x": -138.4876, "y": -22.2655, "z": -1.4869, "yaw": -162.4316}
     coords = ["--anchor", "coords", "--origin-x", str(origin["x"]), "--origin-y", str(origin["y"]),
@@ -817,14 +829,14 @@ def tool(profile, action, arguments, expected_session=None):
         if "course_origin" in data:
             window_env["ASURT_COURSE_ORIGIN"] = json.dumps(data["course_origin"])
     if action == "track":
-        script = tool_path(action, TOOLS / "Track Importer/cone_track_gui.py")
+        script = tool_path(action, stock_tool("Track Importer/cone_track_gui.py"))
         if not arguments:
             arguments = [str(ROOT / "Assets/Maps/CSV/test1_3m_clear.csv")]
         if "--state" not in arguments:
             arguments += ["--state", data["state"]]
         cmd = [PYTHON, script, *arguments]
     elif action in ("weather", "weather-status"):
-        stock = TOOLS / "Weather Editor/carla_weather_gui.py"
+        stock = stock_tool("Weather Editor/carla_weather_gui.py")
         cmd = [PYTHON, stock, "--status"] if action == "weather-status" else [PYTHON, tool_path(action, stock)]
         if data and data["profile"] == profile:
             window_env["ASURT_ROAD_WEATHER_DIR"] = data["log"]
@@ -832,15 +844,15 @@ def tool(profile, action, arguments, expected_session=None):
     elif action in RVIZ_PRESETS:
         preset = tool_path(action, TOOLS / "RViz/config" / RVIZ_PRESETS[action])
         if action == "control-rviz":
-            cmd = ["ros2", "launch", TOOLS / "RViz/control_rviz.launch.py", f"rviz_config:={preset}"]
+            cmd = ["ros2", "launch", stock_tool("RViz/control_rviz.launch.py"), f"rviz_config:={preset}"]
         else:
             cmd = ["rviz2", "-d", preset]
         if action in GOAL_RVIZ and action != "control-rviz":
             cmd += ["--ros-args", "-p", "use_sim_time:=true"]
     elif action == "cancel-goal":
-        cmd = ["bash", tool_path(action, TOOLS / "RViz/cancel_goal.sh")]
+        cmd = ["bash", tool_path(action, stock_tool("RViz/cancel_goal.sh"))]
     elif action == "tune-mpc":
-        cmd = [PYTHON, tool_path(action, TOOLS / "RViz/mpc_tuning_panel.py")]
+        cmd = [PYTHON, stock_tool("RViz/mpc_tuning_panel.py")]
     elif action == "manager":
         if os.environ.get("ASURT_PORTABLE"):
             installed = ROOT.resolve()
@@ -854,7 +866,7 @@ def tool(profile, action, arguments, expected_session=None):
         cmd = [PYTHON, tool_path(action, LAUNCH / "map_pack_panel.py")]
     elif action == "ros-bags":
         window_env.update(ASURT_LAUNCHERS=str(LAUNCH))
-        cmd = [PYTHON, tool_path(action, TOOLS / "ROS Bags/ros_bags.py")]
+        cmd = [PYTHON, tool_path(action, stock_tool("ROS Bags/ros_bags.py"))]
     elif action == "trackdraw":
         trackdraw = TOOLS / "Trackdraw/fs-trackdraw"
         os.chdir(trackdraw)

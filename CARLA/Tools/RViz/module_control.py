@@ -163,6 +163,9 @@ def shipped_modules(*, include_retired=False):
         if not group.strip() or not label.strip() or default not in ("on", "off", "retired"):
             raise ValueError(f"Invalid UI/default values for module {name}")
         full_script = ROOT / script
+        if (os.environ.get("ASURT_PORTABLE") and Path(script).is_relative_to("tools")
+                and (ROOT / "libexec/asurt-stock-tools").is_dir()):
+            full_script = ROOT / "libexec/asurt-stock-tools" / Path(script).relative_to("tools")
         if not full_script.is_file():
             raise FileNotFoundError(f"Module {name} launcher missing: {full_script}")
         # Root-relative installed entrypoints allow modules in independent
