@@ -103,3 +103,17 @@ class TuningTests(unittest.TestCase):
         self.assertTrue(modules[0].controller_relay)
         self.assertIn("/drive:=/asurt/control/controller_command", modules[0].command())
         self.assertIn("/planning/classical/path:=/asurt/control/reference_path", modules[0].command())
+
+    def test_missing_supervisor_module_is_not_reported_as_starting_forever(self):
+        mpc = mod.Module("control_team_mpc", "/nonexistent/mpc", None,
+                         "/mpc/tuning_state", "-", "Control", "Team MPC", True,
+                         drive_topic="/drive", planner_input_topic="/planning/classical/path")
+        session = {"phase": "ready", "log": str(self.root), "module_config": str(self.root)}
+        (self.root / "module-status.json").write_text(json.dumps({"legacy": {"group": None}}))
+        with patch.object(mod, "definitions", return_value=[mpc]), \
+             patch.object(mod, "node_pids", return_value=[]):
+            status = mod.live_states(session)["modules"][0]["status"]
+            self.assertEqual(status, "session registry outdated; restart simulator")
+            (self.root / "module-status.json").write_text(json.dumps({mpc.name: {"group": None}}))
+            status = mod.live_states(session)["modules"][0]["status"]
+            self.assertEqual(status, "starting")

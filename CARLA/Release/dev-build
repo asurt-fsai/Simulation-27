@@ -59,7 +59,9 @@ import os
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(os.environ["ASURT_ROOT"]) / "tools/RViz"))
+root = Path(os.environ["ASURT_ROOT"])
+bundled = root / "libexec/asurt-stock-tools/RViz"
+sys.path.insert(0, str(bundled if bundled.is_dir() else root / "tools/RViz"))
 from module_control import select_developer_build
 
 select_developer_build(sys.argv[1], Path(sys.argv[2]), package=sys.argv[3], source=sys.argv[4])

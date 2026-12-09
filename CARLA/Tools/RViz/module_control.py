@@ -619,9 +619,13 @@ def live_states(session=None):
     labels = {module.name: module.label for module in entries}
     ready = bool(session and session["phase"] == "ready")
     report = {}
+    report_loaded = False
     if ready:
         try:
             report = json.loads((Path(session["log"]) / "module-status.json").read_text())
+            report_loaded = isinstance(report, dict)
+            if not report_loaded:
+                report = {}
         except FileNotFoundError:
             pass
     output = []
@@ -653,6 +657,7 @@ def live_states(session=None):
                   and module.name != controller else
                   f"waiting for {', '.join(waiting_for)}" if waiting_for else
                   "simulator offline" if not ready else
+                  "session registry outdated; restart simulator" if report_loaded and module.name not in report else
                   running.get("error") or "starting")
         path_topic = running.get("path_topic", module.planner_topic) if pids and effective[module.name] else None
         if (ready and effective[module.name]
