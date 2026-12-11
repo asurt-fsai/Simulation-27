@@ -406,6 +406,16 @@ def place_hero(cones, args, carla, world, *, preview: bool = False):
     # root) against managed cone geometry before any car-control mutation.
     validate_car_start(world, hero, tf, args)
 
+    lap_state = None
+    if args.state.exists():
+        lap_state = _read_state(args.state)
+        # Invalidate the old gate before any relocation, even if another track was selected.
+        lap_state.pop('lap_gate', None)
+        _write_state(args.state, lap_state)
+        if (not lap_state.get('map_ready') or
+                lap_state.get('source') != str(Path(args.track).expanduser().resolve())):
+            lap_state = None
+
     old = hero.get_transform()
     hero.apply_control(carla.VehicleControl(throttle=0.0, steer=0.0, brake=1.0))
     zero = carla.Vector3D(0, 0, 0)
@@ -414,6 +424,11 @@ def place_hero(cones, args, carla, world, *, preview: bool = False):
     hero.set_transform(tf)
     hero.set_target_velocity(zero)
     hero.set_target_angular_velocity(zero)
+    if lap_state is not None:
+        lap_state['lap_gate'] = {'id': uuid4().hex, 'hero_id': hero.id,
+                                 'x': tf.location.x, 'y': tf.location.y, 'z': tf.location.z,
+                                 'yaw_deg': tf.rotation.yaw, 'width_m': width}
+        _write_state(args.state, lap_state)
     print(f"Positioned existing FSAI hero id={hero.id} from ({old.location.x:.2f},"
           f"{old.location.y:.2f}) to track start; ROS sensors and physics configuration retained.")
 

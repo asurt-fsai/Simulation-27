@@ -106,6 +106,8 @@ def copy_changed_files(reference, overlay, bridge_binary=None):
             builder.copy(builder.REPOSITORY / path, overlay.joinpath(*target))
             if path.parts[:3] == ("CARLA", "Tools", "MCP"):
                 builder.copy(builder.REPOSITORY / path, overlay.joinpath("libexec/asurt-mcp", *path.parts[3:]))
+            if path.as_posix() == "CARLA/Tools/Track Importer/import_cone_track.py":
+                builder.copy(builder.REPOSITORY / path, overlay / "libexec/asurt-mcp/import_cone_track.py")
     if bridge_binary:
         builder.copy(bridge_binary, overlay / builder.BRIDGE_EXECUTABLE)
 
@@ -199,7 +201,7 @@ def main():
     manifest["stack_patch"] = builder.item(patch)
     launch = "Simulation/CARLA/Launchers"
     manifest["stack_patch"]["startup_files"] = startup_checks(
-        patch, ("bin/asurt", f"{launch}/session.py", f"{launch}/planner_path_buffer.py", f"{launch}/world_selection.py",
+        patch, ("bin/asurt", f"{launch}/session.py", f"{launch}/lap_counter.py", f"{launch}/planner_path_buffer.py", f"{launch}/world_selection.py",
                 f"{launch}/map_packs.py", f"{launch}/ros-parity-env.sh", f"{launch}/release_update.py",
                 f"{launch}/weather_grip.py", f"{launch}/road_weather.py", f"{launch}/windows_interop.py",
                 f"{launch}/windows-server.ps1", f"{launch}/windows-directx.ps1", f"{launch}/process_ownership.py",

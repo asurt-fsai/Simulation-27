@@ -201,7 +201,7 @@ def adapt_launchers(source, stack):
     launch = stack / "Simulation/CARLA/Launchers"
     launch.mkdir(parents=True, exist_ok=True)
     for name in ("map_packs.py", "map_pack_panel.py", "managed_modules.py", "controller_relay.py",
-                 "planner_path_buffer.py", "native_vulkan.py", "release_update.py",
+                 "planner_path_buffer.py", "native_vulkan.py", "release_update.py", "lap_counter.py",
                  "world_selection.py", "weather_grip.py", "road_weather.py", "windows_interop.py", "process_ownership.py",
                  "flat-asphalt.json", "MAP_PACKS.md", "author-wet-road-materials.py", "Icons"):
         copy(source / name, launch / name)

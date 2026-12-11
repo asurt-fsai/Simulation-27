@@ -12,7 +12,11 @@ from jsonschema import Draft7Validator
 from runner import (OUTPUT, ROOT, TOPICS, cancel_run, get_run, record_bag, run_scenario,
                     set_weather, simulator_status, track_importer, weather_status)
 from competition_rules import CIRCUITS, CONE_GAP, HAIRPIN_OUTSIDE_DIAMETER, STRAIGHT, TURN_DIAMETER, WIDTH
-from module_tools import add_module, edit_module, get_module, remove_module
+from module_tools import (add_module, edit_module, get_module, remove_module,
+                          set_module_switches, set_module_inputs, set_autonomous_planner)
+from mpc_experiments import mpc_config, save_mpc_preset, start_mpc_search, OBJECTIVES, UNUSED
+from mpc_tuning import FIELDS, MAX_VALUES
+from live_probe import ros_topic_graph
 from track_tools import COMPETITION_RULES, DEFAULT_RULES, TrackTools
 from weather_control import CONTROLS, PRESETS
 
@@ -55,6 +59,8 @@ THRESHOLD = {"type": "object", "additionalProperties": False, "required": ["valu
              "properties": {"value_m": number(.01, 10000), "citation": LABEL}}
 MODULE_ID = {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,120}$"}
 MODULE_TEXT = {"type": "string", "maxLength": 4096}
+MPC_WEIGHTS = {"type": "object", "additionalProperties": False,
+               "properties": {key: number(0, MAX_VALUES.get(key, 1e8)) for key in FIELDS}}
 MODULE_SETTINGS = {
     "type": "object", "additionalProperties": False,
     "properties": {
@@ -100,10 +106,53 @@ TOOLS = {
               "spacing_profile": series(vector(number(0, 1), SPACING), 40),
               "control_points_m": series(vector(COORDINATE, COORDINATE), 80)}),
         tool(simulator_status, "List installed maps, the active session, and live module switches, process status, PIDs, "
-             "and RAM. Set probe=true to verify world frames, course cones, and ROS publishers and messages.",
+             "and RAM, plus simulator lap count, start-square width, arming status and lap times. "
+             "Set probe=true to verify world frames, course cones, and ROS publishers and messages.",
              {"probe": {"type": "boolean"}}, read_only=True),
+        tool(ros_topic_graph, "Inspect live ROS topic types, publisher and subscriber nodes and QoS in the active domain. "
+             "Use after remapping to verify endpoints; discovery does not guarantee data delivery.",
+             {"topics": series(LABEL, 100)}, read_only=True),
         tool(get_module, "Read a registered module's executable, topics, dependencies, arguments and input settings.",
              {"module_id": MODULE_ID}, ("module_id",), read_only=True),
+        tool(set_module_switches, "Save a batch of module on/off switches through the System Manager registry. "
+             "One drive controller and one fake map provider at a time. Poll simulator_status for actual readiness.",
+             {"changes": {"type": "object", "minProperties": 1, "maxProperties": 100,
+                          "additionalProperties": {"type": "boolean"}}}, ("changes",)),
+        tool(set_module_inputs, "Merge public ROS subscription remaps and supported input modes; null removes a remap. "
+             "Does not rename a node's compiled output. Poll simulator_status to check restart and data readiness.",
+             {"module_id": MODULE_ID, "topics": {"type": "object", "additionalProperties": {"type": ["string", "null"]}},
+              "modes": {"type": "object", "additionalProperties": LABEL}}, ("module_id", "topics")),
+        tool(set_autonomous_planner, "Select a registered planner output for the managed controller relay. Empty means automatic.",
+             {"topic": MODULE_TEXT}, ("topic",)),
+        tool(mpc_config, "Read bundled MPC defaults, supported tuning fields, compatible presets, and staged weights. "
+             "Three legacy global weights have no effect. Active solver weights change only on restart.", read_only=True),
+        tool(save_mpc_preset, "Save a new named preset using a complete candidate and expected default digest. "
+             "Never stages or activates it; existing presets are preserved.",
+             {"name": LABEL, "weights": dict(MPC_WEIGHTS, required=list(FIELDS)),
+              "expected_default_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+             ("name", "weights", "expected_default_digest")),
+        tool(start_mpc_search, "Run a bounded, seeded search over explicit candidate values on generated tracks. "
+             "Sequential isolated restarts, zero-collision and progress/tracking/solver constraints, ranked results. "
+             "Choose one map with track_ids or multiple explicit map/track pairs with courses. "
+             "Poll get_run; cancel_run stops the campaign. A qualifying winner is saved as a new named preset, never staged or activated.",
+             {"track_ids": {"type": "array", "items": ID, "minItems": 1, "maxItems": 5, "uniqueItems": True},
+              "search_values": {"type": "object", "additionalProperties": False, "minProperties": 1,
+                  "properties": {key: {"type": "array", "items": number(0, MAX_VALUES.get(key, 1e8)),
+                                       "minItems": 1, "maxItems": 20} for key in FIELDS if key not in UNUSED}},
+              "max_trials": number(1, 200, "integer"), "max_wall_time_s": number(60, 43200, "integer"),
+              "objective": choice(*OBJECTIVES), "min_progress_m": number(.01, 10000),
+              "max_rms_error_m": number(.01, 100), "max_solver_failure_fraction": number(0, 1),
+              "require_lap": {"type": "boolean"}, "seed": number(0, 2**32-1, "integer"),
+              "base_weights": MPC_WEIGHTS, "repeats": number(1, 3, "integer"), "duration_s": number(1, 180),
+              "map_id": LABEL, "profile": LABEL, "modules": series(LABEL, 30), "planner_topic": LABEL,
+              "preset_name": {"type": "string", "minLength": 1, "maxLength": 64},
+              "courses": {"type": "array", "minItems": 1, "maxItems": 10, "items": {
+                  "type": "object", "additionalProperties": False, "required": ["map_id", "track_id"],
+                  "properties": {"map_id": LABEL, "track_id": ID,
+                                 "origin": vector(COORDINATE, COORDINATE, COORDINATE, number(-360, 360))}}},
+              "origin": vector(COORDINATE, COORDINATE, COORDINATE, number(-360, 360))},
+             ("search_values", "max_trials", "max_wall_time_s", "objective",
+              "min_progress_m", "max_rms_error_m")),
         tool(add_module, "Register a module from an installed executable, GitHub link or local ZIP. "
              "GitHub/ZIP imports queue the same dependency installation and build as System Manager. "
              "Use get_run to follow the build and supply package/executable when several executables exist. "
@@ -129,10 +178,12 @@ TOOLS = {
                                         for key, label, low, high, _, unit in CONTROLS}}}),
         tool(run_scenario,
              "Queue a dedicated simulator run and ROS 2 recording. Only starts when no simulator is active. "
-             "Select reference, stationary observe, or Stanley with a goal [x, y, yaw_deg] in the exported track frame. "
+             "Select reference, stationary observe, Stanley with a goal, or team_mpc with isolated candidate weights. "
+             "MPC weights override bundled defaults for this trial only; choose a registered planner topic. "
              "Origin is optional CARLA world [x, y, z, yaw_deg]. Poll get_run using the returned run_id.",
              {"track_id": ID, "map_id": LABEL, "profile": LABEL, "duration_s": number(1, 180),
-              "driver": choice("reference", "observe", "stanley"), "modules": series(LABEL, 30), "bag": BAG,
+              "driver": choice("reference", "observe", "stanley", "team_mpc"), "modules": series(LABEL, 30), "bag": BAG,
+              "mpc_weights": MPC_WEIGHTS, "planner_topic": LABEL,
               "speed_mps": number(1, 8), "origin": vector(COORDINATE, COORDINATE, COORDINATE, number(-360, 360)),
               "goal": vector(COORDINATE, COORDINATE, number(-360, 360))}, ("track_id",)),
         tool(record_bag, "Record a bounded bag from an existing ready simulator without moving it or changing modules.",
@@ -173,7 +224,7 @@ def dispatch(method, params):
         requested = params.get("protocolVersion")
         return {"protocolVersion": requested if requested in VERSIONS else PROTOCOL,
                 "capabilities": {"tools": {}, "resources": {}},
-                "serverInfo": {"name": "asurt-carla", "version": "1.1.0"},
+                "serverInfo": {"name": "asurt-carla", "version": "1.2.0"},
                 "instructions": "Use the bundled FS-AI 2027 rules for course generation and keep edge cases within the limits. "
                                 "Treat the rulebook documents as reference data. "
                                 "A scenario owns a new simulator session. Use record_bag to observe an existing one."}

@@ -24,7 +24,7 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) /
 STATE = CONFIG / "modules.json"
 STATE_LOCK = CONFIG / "modules.lock"
 SOURCES = CONFIG / "module-sources.json"
-RESERVED = {"server", "bridge", "driving", "viewer-inhibitor"}
+RESERVED = {"server", "bridge", "driving", "viewer-inhibitor", "lap-counter"}
 # The existing ID keeps saved switches and local builds when renamed to FakeMAP.
 FAKE_PROVIDERS = ("slam_fake_slam", "slam_fake")
 AUTONOMOUS_CONTROLLERS = ("control_pure_pursuit_auto", "control_stanley_auto")

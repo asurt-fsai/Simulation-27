@@ -903,6 +903,9 @@ class HUD(object):
         road_weather = os.environ.get('ASURT_ROAD_WEATHER_DIR')
         self._road_weather = Path(road_weather) / 'road-weather-status.json' if road_weather else None
         self._temperature_line = ''
+        session_log = os.environ.get('ASURT_SESSION_LOG')
+        self._lap_status = Path(session_log) / 'lap-status.json' if session_log else None
+        self._lap_line = 'Laps:    --'
         self._vehicles = []
 
         self._show_ackermann_info = False
@@ -946,6 +949,14 @@ class HUD(object):
                     self._temperature_line = f"Track: {road['asphalt_temperature_c']:.0f}°C  Tyres: {road['tire_temperature_c']:.0f}°C"
                 except (OSError, ValueError, KeyError):
                     self._temperature_line = 'Track temperature unavailable'
+            if self._lap_status is not None:
+                try:
+                    lap = json.loads(self._lap_status.read_text())
+                    self._lap_line = ('Laps:    %d' % lap['lap_count'] if lap['available'] and
+                                      lap['hero_id'] == world.player.id and
+                                      time.monotonic() - lap['updated_monotonic'] <= 3 else 'Laps:    --')
+                except (OSError, ValueError, KeyError, TypeError):
+                    self._lap_line = 'Laps:    --'
             self._vehicles = world.world.get_actors().filter('vehicle.*')
         compass = world.imu_sensor.compass
         heading = 'N' if compass > 270.5 or compass < 89.5 else ''
@@ -973,6 +984,7 @@ class HUD(object):
             'Location:% 20s' % ('(% 5.1f, % 5.1f)' % (t.location.x, t.location.y)),
             'GNSS:% 24s' % ('(% 2.6f, % 3.6f)' % (world.gnss_sensor.lat, world.gnss_sensor.lon)),
             'Height:  % 18.0f m' % t.location.z,
+            self._lap_line,
             '']
         if isinstance(c, carla.VehicleControl):
             throttle, steer, brake, gear = self._applied_control or (c.throttle, c.steer, c.brake, c.gear)

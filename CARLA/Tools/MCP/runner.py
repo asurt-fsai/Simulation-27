@@ -1,6 +1,6 @@
 """Run owned CARLA scenarios and record ROS 2 bags without changing team settings."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import fcntl
 import json
 import os
@@ -27,13 +27,16 @@ IMPORTER = MCP_BIN / "import_cone_track.py"
 OUTPUT = STATE / "mcp"
 sys.path[:0] = [str(LAUNCHERS), str(ROOT / "tools/Weather Editor")]
 from session import MAP_LABELS, PROFILES, process_start, running_session, module_registry_directory
+from lap_counter import read_lap_status
 sys.path.insert(0, str(module_registry_directory(ROOT)))
 
 from module_control import CONFIG, definitions, live_states, module_plan, module_sources
+import mpc_tuning
 from weather_control import CAMERA_PRESETS, camera_heading, read_status, scene_preset, set_weather_fields
 
 
-CORE = ("/clock", "/tf", "/tf_static", "/odom", "/drive", "/sim/feedback/collision")
+CORE = ("/clock", "/tf", "/tf_static", "/odom", "/drive", "/sim/feedback/collision",
+        "/sim/feedback/lap_count", "/sim/feedback/lap_status")
 TOPICS = {
     "planning": CORE + ("/map/global_cones", "/goal_pose", "/perception_landmarks",
                         "/planning/track_goal/path", "/planning/track_goal/status", "/control/stanley/status"),
@@ -42,6 +45,10 @@ TOPICS = {
                             for suffix in ("image_rect_color", "camera_info")) + ("/zed/zed_node/obj_det/objects",),
 }
 TOPICS["training"] = tuple(dict.fromkeys(topic for group in TOPICS.values() for topic in group))
+TOPICS["mpc"] = CORE + ("/mpc/tuning_state", "/mpc/reference_path", "/mpc/predicted_path",
+                        "/mpc/command_preview", "/asurt/control/reference_path",
+                        "/asurt/control/controller_command", "/sim/feedback/autonomous_mode",
+                        "/sim/feedback/speed", "/sim/feedback/steering_angle")
 
 
 def read_json(path):
@@ -110,7 +117,7 @@ def simulator_status(probe=False):
     if active:
         active = dict(active, perception_modules=[m["id"] for m in running if m["group"] == "Perception"])
     result = {"profiles": PROFILES, "maps": MAP_LABELS, "session": active, "modules": modules,
-              "running_modules": [m["id"] for m in running]}
+              "running_modules": [m["id"] for m in running], "lap": read_lap_status(active)}
     if probe and states["carla_listening"]:
         from live_probe import probe_carla, probe_ros
         result["health"] = {"carla": probe_carla(active), "ros": probe_ros(active, running)}
@@ -153,14 +160,19 @@ def set_weather(preset=None, fields=None):
 
 
 def selected_modules(requested, driver):
-    entries = definitions()
+    sources = module_sources()
+    entries = definitions(sources)
     names = {m.name for m in entries}
     selected = set(requested if requested is not None else ("slam_fake",))
     if driver == "stanley":
         selected.add("control_stanley")
+    if driver == "team_mpc":
+        selected.add("control_team_mpc")
     controllers = {module.name for module in entries if module.drives_vehicle or module.group.casefold() == "control"}
     if driver == "stanley":
         controllers.discard("control_stanley")
+    if driver == "team_mpc":
+        controllers.discard("control_team_mpc")
     if selected.intersection(controllers):
         raise ValueError("Choose a single scenario driver without additional control modules.")
     if selected - names:
@@ -187,7 +199,7 @@ def selected_modules(requested, driver):
                 digest = sha256_stream(source)
             builds.append({"id": module.name, "local": module.local, "entrypoint": str(path), "sha256": digest})
     topics = [m.topic for m in entries if effective[m.name] and m.group != "Perception"]
-    return {"enabled": switches, "sources": module_sources(), "effective": [item["id"] for item in builds],
+    return {"enabled": switches, "sources": sources, "effective": [item["id"] for item in builds],
             "builds": builds, "topics": topics}
 
 
@@ -204,8 +216,9 @@ def start_job(spec):
     return {"run_id": ident, "state": "queued", "directory": str(directory)}
 
 
-def run_scenario(track_id, map_id="flat-asphalt", profile=None, duration_s=35, driver="reference",
-                 modules=None, bag="planning", speed_mps=3.0, origin=None, goal=None):
+def scenario_spec(track_id, map_id="flat-asphalt", profile=None, duration_s=35, driver="reference",
+                 modules=None, bag="planning", speed_mps=3.0, origin=None, goal=None,
+                 mpc_weights=None, planner_topic=None):
     track = item_path("tracks", track_id)
     profile = profile or os.environ["ASURT_PROFILE"]
     if profile not in PROFILES or map_id not in MAP_LABELS:
@@ -215,11 +228,44 @@ def run_scenario(track_id, map_id="flat-asphalt", profile=None, duration_s=35, d
     if driver == "stanley" and goal is None:
         raise ValueError("Stanley requires a [x, y, yaw_degrees] goal in the exported track frame.")
     simulator = current_runtime(profile)
+    if driver != "team_mpc" and (mpc_weights is not None or planner_topic is not None):
+        raise ValueError("MPC weights and planner_topic require driver=team_mpc.")
+    if driver == "team_mpc":
+        from module_control import autonomous_planners
+        entries = definitions()
+        mpc = next((m for m in entries if m.name == "control_team_mpc"), None)
+        if (mpc is None or mpc.local or mpc.arguments or mpc.input_parameters or mpc.input_topics
+                or mpc.script is None
+                or mpc.script.resolve() != ROOT / "libexec/asurt-stock-tools/RViz/run_bundled_mpc.sh"):
+            raise ValueError("Select an unmodified bundled Team MPC before running an isolated trial.")
+        planner_topic = planner_topic or "/planning/classical/path"
+        if planner_topic not in autonomous_planners(entries=entries):
+            raise ValueError("Choose a registered autonomous planner topic.")
+        planner = next(m for m in entries if m.topic == planner_topic)
+        modules = list(dict.fromkeys([*(modules if modules is not None else ["slam_fake"]), planner.name]))
     plan = selected_modules(modules, driver)
-    return start_job({"kind": "scenario", "track_id": track.name, "profile": profile, "map_id": map_id,
+    if driver == "team_mpc":
+        if planner.name not in plan["effective"] or "control_team_mpc" not in plan["effective"]:
+            raise ValueError("The selected planner and bundled MPC must both be effective.")
+        default = mpc_tuning.read_json(mpc_tuning.default_path())
+        values = mpc_tuning.validate({**mpc_tuning.weights(default), **(mpc_weights or {})})
+        plan["mpc"] = {"weights": values, "default_digest": mpc_tuning.digest(default),
+                       "revision": mpc_tuning.digest(dict(default, **values)), "planner_topic": planner_topic}
+        bag = "mpc" if bag == "planning" else bag
+    return {"kind": "scenario", "track_id": track.name, "profile": profile, "map_id": map_id,
                       "duration_s": duration_s, "driver": driver, "speed_mps": speed_mps, "plan": plan,
                       "bag": bag, "origin": origin, "goal": goal, "release": simulator["release"],
-                      "simulator": simulator})
+                      "simulator": simulator,
+                      "track_hashes": {name: file_digest(track / name) for name in ("cones.csv", "centerline.json")}}
+
+
+def file_digest(path):
+    with path.open("rb") as source:
+        return sha256_stream(source)
+
+
+def run_scenario(track_id, **settings):
+    return start_job(scenario_spec(track_id, **settings))
 
 
 def record_bag(duration_s=30, preset="planning", topics=None):
@@ -350,12 +396,25 @@ def scenario_environment(directory, plan):
     config_home = directory / "config"
     config = config_home / "asurt"
     config.mkdir(parents=True)
-    json_write(config / "modules.json", {"version": 1, "enabled": plan["enabled"]})
+    switches = dict(plan["enabled"])
+    if "mpc" in plan:
+        # Park until the course and recording are ready. Never touch the user's staged weights.
+        switches["control_team_mpc"] = False
+        candidate = plan["mpc"]
+        default = mpc_tuning.read_json(mpc_tuning.default_path())
+        if mpc_tuning.digest(default) != candidate["default_digest"]:
+            raise RuntimeError("Bundled MPC defaults changed since trial submission.")
+        mpc_tuning.stage(config / "mpc-presets", default, candidate["weights"])
+        json_write(config / "autonomous-control.json", {"planner_topic": candidate["planner_topic"]})
+    json_write(config / "modules.json", {"version": 1, "enabled": switches})
     json_write(config / "module-sources.json", plan["sources"])
     if (CONFIG / "slam-settings.json").is_file():
         shutil.copyfile(CONFIG / "slam-settings.json", config / "slam-settings.json")
     domain = str(80 + int(directory.name[:4], 16) % 100)
-    return dict(os.environ, XDG_CONFIG_HOME=str(config_home), ASURT_ROS_DOMAIN_ID=domain, ROS_DOMAIN_ID=domain)
+    env = dict(os.environ, XDG_CONFIG_HOME=str(config_home), ASURT_ROS_DOMAIN_ID=domain, ROS_DOMAIN_ID=domain)
+    if "mpc" in plan:
+        env.pop("ASURT_COMPETITION_RAW", None)
+    return env
 
 
 def session_ready(process, stop):
@@ -437,14 +496,21 @@ def start_simulator(profile, map_id, env):
                             start_new_session=True)
 
 
-def run_scenario_worker(directory, spec, stop, status):
+def run_scenario_worker(directory, spec, stop, status, *, lock_owned=False):
     from drive import drive_scenario
 
     track = item_path("tracks", spec["track_id"])
     shutil.copytree(track, directory / "track")
+    for name, digest in spec.get("track_hashes", {}).items():
+        if file_digest(directory / "track" / name) != digest:
+            raise RuntimeError("Track changed since the experiment was queued.")
+    for build in spec["plan"]["builds"]:
+        if file_digest(Path(build["entrypoint"])) != build["sha256"]:
+            raise RuntimeError("Selected module executable changed since the experiment was queued.")
     env = scenario_environment(directory, spec["plan"])
-    with (OUTPUT / "scenario.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with (nullcontext() if lock_owned else (OUTPUT / "scenario.lock").open("a")) as lock:
+        if lock is not None:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if running_session():
             raise RuntimeError("Another CARLA session is active. It was left running.")
         simulator = current_runtime(spec["profile"])
@@ -459,14 +525,19 @@ def run_scenario_worker(directory, spec, stop, status):
             session = session_ready(launcher, stop)
             current_runtime(spec["profile"], session)
             origin = spec["origin"] or [session["course_origin"][key] for key in ("x", "y", "z", "yaw")]
-            ownership = run_importer(track, directory, session, origin, env)
+            ownership = run_importer(directory / "track", directory, session, origin, env)
             json_write(directory / "cone-placements.json", ownership)
             status("running", simulator_log=session["log"], origin=origin)
             topics = tuple(dict.fromkeys((*TOPICS[spec["bag"]], *spec["plan"]["topics"])))
+            if spec["driver"] == "team_mpc":
+                topics = tuple(dict.fromkeys((*topics, *TOPICS["mpc"], spec["plan"]["mpc"]["planner_topic"])))
             with bag_record(directory, topics, env):
                 metrics = drive_scenario(directory, spec, session, origin, ownership, env, stop)
             bag = bag_summary(directory, topics)
             metrics.update(collision_metrics(bag, ownership))
+            if spec["driver"] == "team_mpc":
+                from mpc_experiments import evaluate_bag
+                metrics.update(evaluate_bag(bag, spec["plan"]["mpc"]))
             return {"bag": bag, "metrics": metrics, "ground_truth": str(directory / "ground-truth.jsonl")}
         finally:
             stop_child(launcher, signal.SIGTERM, 35)
@@ -493,7 +564,10 @@ def worker(run_id):
 
     status("starting")
     try:
-        if spec["kind"] == "module_import":
+        if spec["kind"] == "mpc_search":
+            from mpc_experiments import search_worker
+            handler = search_worker
+        elif spec["kind"] == "module_import":
             from module_tools import import_worker
             handler = import_worker
         else:
