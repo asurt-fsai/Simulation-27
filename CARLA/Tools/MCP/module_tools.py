@@ -6,6 +6,8 @@ import re
 import shlex
 import sys
 import time
+from contextlib import contextmanager
+import fcntl
 
 import module_control
 import module_inputs
@@ -49,6 +51,61 @@ def describe(module_id, sources):
 
 def get_module(module_id):
     return describe(module_id, module_control.module_sources())
+
+
+@contextmanager
+def operator_settings():
+    """Do not accidentally edit a scenario's isolated configuration."""
+    from runner import OUTPUT, running_session
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    with (OUTPUT / "scenario.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("An isolated MCP scenario owns the simulator.") from None
+        active = running_session()
+        if active and active.get("module_config") != str(module_control.CONFIG.resolve()):
+            raise RuntimeError("The active session uses a different configuration.")
+        yield
+
+
+def set_module_switches(changes):
+    with operator_settings():
+        entries = module_control.definitions()
+        for exclusive in (
+            {m.name for m in entries if m.drives_vehicle},
+            {m.name for m in entries if m.stock_id in module_control.FAKE_PROVIDERS},
+        ):
+            if sum(changes.get(name) is True for name in exclusive) > 1:
+                raise ValueError("Select only one controller or fake map provider per batch.")
+        desired, effective = module_control.save_switches(changes)
+        return {"desired": desired, "effective": effective,
+                "note": "Saved switches; poll simulator_status for actual process readiness."}
+
+
+def set_module_inputs(module_id, topics, modes=None):
+    """Merge input overrides without erasing unrelated saved selections."""
+    with operator_settings():
+        sources = module_control.module_sources()
+        current = describe(module_id, sources)
+        saved = current["input_settings"]
+        merged = {**saved.get("topics", {})}
+        for source, target in topics.items():
+            if not module_inputs.TOPIC.fullmatch(source):
+                raise ValueError("Use absolute ROS subscription names.")
+            if target is None:
+                merged.pop(source, None)
+            else:
+                merged[source] = target
+        return edit_module(module_id, {"input_settings": {
+            "topics": merged, "modes": {**saved.get("modes", {}), **(modes or {})}}})
+
+
+def set_autonomous_planner(topic):
+    with operator_settings():
+        module_control.save_autonomous_planner(topic)
+        return {"planner_topic": module_control.autonomous_planner(),
+                "note": "Saved preference; check live routing with simulator_status."}
 
 
 def require_new_id(module_id, sources):

@@ -439,7 +439,7 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
 
         modules, _, enabled = module_plan()
         module_names = {module.name for module in modules}
-        if module_names & {"server", "bridge", "driving", "viewer-inhibitor"}:
+        if module_names & {"server", "bridge", "driving", "viewer-inhibitor", "lap-counter"}:
             raise ValueError("Module registry conflicts with a core simulator process")
         perception_modules = [
             module for module in modules
@@ -676,6 +676,7 @@ def supervisor(profile, candidate, acceptance, packed_candidate=False, map_key="
                                    server=client.get_server_version(), map=world_map.name, course_delta=delta)
                     record_session(session)
                     (run_dir / "session.json").write_text(session_file().read_text())
+                    start("lap-counter", [PYTHON, LAUNCH / "lap_counter.py"])
                     print(f"ASURT {profile} ready. Close the driving window or use Stop to end this session.", flush=True)
                     report = run_dir / "module-status.json"
                     previous = None

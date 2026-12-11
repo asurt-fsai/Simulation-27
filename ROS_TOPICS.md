@@ -22,6 +22,7 @@ ASURT_ROS_DOMAIN_ID="$domain" ~/.local/share/asurt/current/bin/asurt exec ros2 t
 | --- | --- |
 | Bridge timing and frames | `/clock`, `/odom`, `/tf`, `/tf_static` |
 | Bridge vehicle feedback | `/sim/feedback/autonomous_mode`, `/sim/feedback/battery/state`, `/sim/feedback/collision`, `/sim/feedback/gps`, `/sim/feedback/gps_vel`, `/sim/feedback/imu`, `/sim/feedback/motors`, `/sim/feedback/speed`, `/sim/feedback/steering_angle`, `/sim/feedback/steering_angles`, `/sim/feedback/tire_forces`, `/sim/feedback/vehicle_physics`, `/sim/feedback/vehicle_state` |
+| Simulator lap observer (development) | `/sim/feedback/lap_count` (`std_msgs/msg/UInt32`), `/sim/feedback/lap_status` (`std_msgs/msg/String`, JSON) |
 | Bridge diagnostics | `/ASU_RT_Carla_Telemetry_Node/transition_event`, `/carla_system_manager_node/component_health`, `/sim/ground_truth/boxes` |
 | ZED 2i | `/zed/zed_node/cone_markers`, `/zed/zed_node/left/camera_info`, `/zed/zed_node/left/image_rect_color`, `/zed/zed_node/obj_det/objects`, `/zed/zed_node/odom`, `/zed/zed_node/pose`, `/zed/zed_node/rgb/cones_overlay`, `/zed/zed_node/right/camera_info`, `/zed/zed_node/right/image_rect_color` |
 | Velodyne LiDAR | `/velodyne_points` |
@@ -36,6 +37,19 @@ It publishes `/zed/zed_node/odom`
 from the same accepted bridge `/odom` sample. The odometry topic preserves
 twist and covariances. `publish_legacy_motion_topics` controls both topics.
 [Bridge publishers](CARLA/Simulator/Bridge/src/ros_apps/carla_telemetry_cpp/src/ros2_backend.cpp) · [Bundled ZED configuration](CARLA/Modules/Perception/Adapters/CARLA/Camera/asurt_zed2i_sim/config/zed2i.yaml)
+
+The simulator lap observer uses the Track Importer placement and first paired
+blue/yellow cone width to define an oriented square at the starting vehicle pose.
+After leaving and rearming (at least 20 m or three square widths travelled,
+whichever is greater, and at least three simulation seconds), a forward return
+through the rear edge and center timing line increments the counter. The HUD,
+MCP `simulator_status.lap`, ROS and MPC scenario reports share this observer's
+state. Check `available` in `lap_status` before using the count; a zero on the
+integer topic alone does not prove a valid gate is configured. Repositioning,
+clearing the course, invalid observations and a new session invalidate or reset
+the gate. This is a geometric start/finish detector, not a full-course or
+competition penalty validator. The observer never ticks the world or commands
+the vehicle. Both lap topics are included in MCP scenario bag presets.
 
 ## Follow an autonomous run
 

@@ -6,6 +6,52 @@ import os
 import time
 
 
+def ros_topic_graph(topics=None):
+    """Discover the active session's real endpoints; never start publishers."""
+    from runner import running_session
+    from rclpy.context import Context
+    from rclpy.node import Node
+    import rclpy
+    import re
+    from rclpy.signals import SignalHandlerOptions
+
+    session = running_session()
+    if not session or session["phase"] != "ready":
+        raise RuntimeError("Start a simulator and wait for a ready session.")
+    if topics and any(not re.fullmatch(r"/[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*", t)
+                      for t in topics):
+        raise ValueError("Choose absolute ROS topic names.")
+    domain = int(session.get("ros_domain_id", os.environ.get("ROS_DOMAIN_ID", "46")))
+    context = Context()
+    rclpy.init(args=[], context=context, domain_id=domain, signal_handler_options=SignalHandlerOptions.NO)
+    node = None
+    try:
+        node = Node("asurt_mcp_topic_graph", context=context, enable_rosout=False,
+                    start_parameter_services=False)
+        time.sleep(2)
+        discovered = dict(node.get_topic_names_and_types())
+        selected = sorted(set(topics if topics is not None else discovered))
+        if len(selected) > 300:
+            raise ValueError("Too many topics; request a subset.")
+        def endpoints(items):
+            return [{"node": item.node_name, "namespace": item.node_namespace,
+                     "type": item.topic_type, "reliability": str(item.qos_profile.reliability),
+                     "durability": str(item.qos_profile.durability)} for item in items]
+        rows = [{"topic": topic, "types": discovered.get(topic, []),
+                 "publishers": endpoints(node.get_publishers_info_by_topic(topic)),
+                 "subscribers": endpoints(node.get_subscriptions_info_by_topic(topic))}
+                for topic in selected]
+        current = running_session()
+        if not current or (current["pid"], current["start"]) != (session["pid"], session["start"]):
+            raise RuntimeError("The active simulator changed during discovery.")
+        return {"domain_id": domain, "topics": rows,
+                "note": "Discovery shows endpoints, not proof of delivered messages."}
+    finally:
+        if node is not None:
+            node.destroy_node()
+        rclpy.try_shutdown(context=context)
+
+
 def probe_carla(session):
     try:
         import carla

@@ -5,8 +5,10 @@ import json
 import math
 import os
 import time
+from pathlib import Path
 
 import carla
+from lap_counter import read_lap_status
 from shapely.geometry import LineString, Point
 
 
@@ -103,6 +105,83 @@ def driver_output(driver, goal, origin, domain, stop):
         rclpy.try_shutdown()
 
 
+@contextmanager
+def mpc_trial_driver(spec, env, stop):
+    """Observe only; the supervisor's managed relay remains the sole actuator."""
+    import rclpy
+    from rclpy.context import Context
+    from rclpy.executors import SingleThreadedExecutor
+    from rclpy.qos import QoSProfile, ReliabilityPolicy
+    from rclpy.signals import SignalHandlerOptions
+    from std_msgs.msg import Bool, String
+    from track_tools import json_write
+
+    context = Context()
+    rclpy.init(args=[], context=context, domain_id=int(env["ROS_DOMAIN_ID"]),
+               signal_handler_options=SignalHandlerOptions.NO)
+    node = rclpy.create_node("asurt_mcp_trial_observer", context=context)
+    executor = SingleThreadedExecutor(context=context)
+    executor.add_node(node)
+    mode = [None]
+    telemetry = [None, None]
+    candidate = spec["plan"]["mpc"]
+    switches = Path(env["XDG_CONFIG_HOME"]) / "asurt/modules.json"
+    qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT)
+
+    def receive(message):
+        telemetry[:] = [json.loads(message.data), time.monotonic()]
+
+    node.create_subscription(Bool, "/sim/feedback/autonomous_mode", lambda msg: mode.__setitem__(0, msg.data), qos)
+    node.create_subscription(String, "/mpc/tuning_state", receive, qos)
+    started = time.monotonic()
+    solved = False
+    pid = None
+    enabled = False
+    def check():
+        nonlocal solved, pid
+        for _ in range(4):
+            executor.spin_once(timeout_sec=0.0)
+        publishers = node.get_publishers_info_by_topic("/drive")
+        if len(publishers) > 1 or any(p.node_name != "asurt_controller_relay" for p in publishers):
+            raise RuntimeError("Unexpected /drive authority; stopping isolated trial.")
+        if mode[0] is False:
+            raise RuntimeError("ROS autonomous driving mode is not active; trial stopped.")
+        row, received = telemetry
+        if row:
+            if (row.get("revision") != candidate["revision"] or
+                    (pid is not None and row.get("pid") != pid)):
+                raise RuntimeError("MPC candidate revision or process changed.")
+            pid = row.get("pid")
+            solved = solved or row.get("status") == "solved"
+            if solved and time.monotonic() - received > 5:
+                raise RuntimeError("MPC telemetry stopped during trial.")
+        if not solved and time.monotonic() - started > 20:
+            if row and row.get("status") in ("solver_degraded", "exception"):
+                from mpc_experiments import CandidateRejected
+                raise CandidateRejected("Candidate did not produce a successful solve.")
+            raise RuntimeError("MPC did not report a successful solve within 20 seconds.")
+        return solved
+
+    try:
+        deadline = time.monotonic() + 8
+        while mode[0] is None and not stop.is_set() and time.monotonic() < deadline:
+            executor.spin_once(timeout_sec=.1)
+        if stop.is_set():
+            raise RuntimeError("Trial cancelled before enabling MPC.")
+        if mode[0] is not True or node.count_publishers("/drive"):
+            raise RuntimeError("MPC trial requires ROS mode and an unoccupied drive topic.")
+        started = time.monotonic()
+        json_write(switches, {"version": 1, "enabled": spec["plan"]["enabled"]})
+        enabled = True
+        yield check
+    finally:
+        if enabled:
+            json_write(switches, {"version": 1, "enabled": dict(spec["plan"]["enabled"], control_team_mpc=False)})
+        executor.shutdown()
+        node.destroy_node()
+        rclpy.try_shutdown(context=context)
+
+
 def coordinates(transform):
     location, rotation = transform.location, transform.rotation
     return [location.x, location.y, location.z, rotation.roll, rotation.pitch, rotation.yaw]
@@ -139,8 +218,26 @@ def drive_scenario(directory, spec, session, origin, ownership, env, stop):
     stop_reason = "duration"
     start_sim = None
     next_sample = 0.
+    mpc = spec["driver"] == "team_mpc"
+    timed_lap = spec["driver"] in ("team_mpc", "reference")
+    lap = None
+    if timed_lap:
+        expected_gate = ownership.get("lap_gate", {}).get("id")
+        if not expected_gate:
+            raise RuntimeError("Track Importer did not configure the simulator lap square.")
+        until = time.monotonic() + 5
+        while not stop.is_set() and time.monotonic() < until:
+            lap = read_lap_status(session)
+            if lap.get("available") and lap.get("gate_id") == expected_gate and lap.get("lap_count") == 0:
+                break
+            stop.wait(.1)
+        else:
+            raise RuntimeError("The simulator lap observer did not report the newly placed start square.")
+    driver_context = (mpc_trial_driver(spec, env, stop) if mpc else
+                      driver_output(spec["driver"], goal, origin, env["ROS_DOMAIN_ID"], stop))
+    max_speed = 0.
     with (directory / "ground-truth.jsonl").open("w", encoding="utf-8") as truth, \
-            driver_output(spec["driver"], goal, origin, env["ROS_DOMAIN_ID"], stop) as command:
+            driver_context as command:
         while not stop.is_set() and elapsed < spec["duration_s"]:
             if time.monotonic() > deadline:
                 raise RuntimeError("The simulator did not advance in the allotted wall time.")
@@ -155,6 +252,13 @@ def drive_scenario(directory, spec, session, origin, ownership, env, stop):
             if elapsed < 0:
                 raise RuntimeError("Simulation time rewound during the run.")
             transform = observed.get_transform()
+            max_speed = max(max_speed, observed.get_velocity().length())
+            if mpc:
+                command()
+            if timed_lap:
+                lap = read_lap_status(session)
+                if not lap.get("available") or lap.get("gate_id") != expected_gate:
+                    raise RuntimeError("Simulator lap observer lost its valid start square.")
             if spec["bag"] == "training":
                 sample_truth(truth, frame, transform, records)
             if elapsed + 1e-6 < next_sample:
@@ -163,12 +267,12 @@ def drive_scenario(directory, spec, session, origin, ownership, env, stop):
             along = progress.update(transform.location)
             if spec["bag"] != "training":
                 sample_truth(truth, frame, transform, records)
-            if command is not None:
+            if command is not None and not mpc:
                 target = progress.aim(along, 2.7)
                 command(spec["speed_mps"], reference_steering(transform, target), sim_time)
-                if progress.distance >= progress.line.length - .75:
-                    stop_reason = "lap_completed"
-                    break
+            if timed_lap and lap.get("lap_count", 0) >= 1:
+                stop_reason = "lap_completed"
+                break
             if goal is not None and math.hypot(transform.location.x - gx, transform.location.y - gy) < 1.0 \
                     and observed.get_velocity().length() < .5:
                 stop_reason = "goal_reached"
@@ -176,4 +280,13 @@ def drive_scenario(directory, spec, session, origin, ownership, env, stop):
     result = progress.metrics(elapsed)
     result["stop_reason"] = "cancelled" if stop.is_set() else stop_reason
     result["driver"] = spec["driver"]
+    result["max_speed_mps"] = round(max_speed, 3)
+    if timed_lap:
+        result["centerline_lap_completed"] = result["lap_completed"]
+        result["lap_completed"] = bool(lap and lap.get("lap_count", 0) >= 1)
+        result["lap_count"] = lap.get("lap_count", 0) if lap else 0
+        result["lap_time_s"] = lap.get("last_lap_time_s") if result["lap_completed"] else None
+        result["lap_gate_id"] = expected_gate
+    else:
+        result["lap_time_s"] = None
     return result

@@ -1,0 +1,15 @@
+# MCP-assisted MPC optimization (development)
+
+The local server 1.2.0 draft supports bounded empirical search, not a guarantee of a global mathematical optimum.
+
+1. Use simulator_status to discover installed maps and modules. Use get_module, set_module_switches, set_module_inputs, set_autonomous_planner and ros_topic_graph to configure and inspect module connections.
+2. Generate valid tracks and read mpc_config for the bundled weights and limits.
+3. Call start_mpc_search with explicit candidate values, objective, constraints and budget. For one map, provide map_id and track_ids. For multiple maps, provide courses containing map_id, track_id and optional origin for each placement. Do not mix the two input forms. Use real installed map IDs and generated track IDs.
+4. Set max_trials, max_wall_time_s, min_progress_m, max_rms_error_m, and the desired objective. Available objectives: min_lap_time, min_rms_error, max_progress, min_solver_time. Optional repeats, seed, base_weights, duration_s, modules, planner_topic and preset_name. Unsearched weights use base_weights or bundled defaults. The three unused legacy weights cannot be searched.
+5. Poll get_run with the returned ID. The local campaign worker evaluates candidates serially and persists the leaderboard; cancel_run stops it. Each candidate must meet the constraints on every selected course and repeat. Collision, insufficient progress, an incomplete required lap, excessive RMS error or solver failure rate disqualifies it. Ranking uses the mean objective over the same suite. Lap completion and time come from the simulator-owned start-square observer (first motion to the forward timing-line crossing for the first lap); centerline progress remains a separate diagnostic. The observer is not a full competition checkpoint or penalty validator. An invalid or missing lap observer fails the scenario, rather than silently falling back to estimated completion.
+6. On normal completion or budget exhaustion, save the best eligible candidate automatically as a new named Tune MPC preset. No qualified candidate means no preset. Cancellation or infrastructure failure retains the reports but does not automatically save a preset. Existing names are never overwritten. The winner.json and leaderboard.json artifacts provide the weights, revisions and results. No production staging or activation occurs.
+7. The operator loads the preset in Tune MPC, stages it, restarts MPC, and tests independently.
+
+Each trial uses an isolated simulator session, ROS domain and immutable configuration snapshot, with the existing managed relay retaining drive authority. Track and module executable hashes are checked and telemetry must identify the correct candidate and PID. The search is disk-guarded and bounded; startup and cleanup may extend the wall-time budget. No interactive simulator is displaced.
+
+Development status: unit and mocked campaign tests in CARLA/Release/test_mpc_experiments.py. Closed-loop native and WSL multi-map acceptance and release packaging remain required before unattended use.
