@@ -1,4 +1,5 @@
 """Pure simulator lap geometry and freshness tests; no CARLA process needed."""
+import ast
 import json
 import math
 from pathlib import Path
@@ -17,6 +18,15 @@ def gate(**changes):
 
 
 class LapTests(unittest.TestCase):
+    def test_observer_does_not_render_or_modify_world(self):
+        source = Path(__file__).resolve().parents[1] / 'Simulator/Launchers/lap_counter.py'
+        tree = ast.parse(source.read_text())
+        world_members = {node.attr for node in ast.walk(tree)
+                         if isinstance(node, ast.Attribute)
+                         and isinstance(node.value, ast.Name)
+                         and node.value.id == 'world'}
+        self.assertEqual(world_members, {'wait_for_tick'})
+
     def setUp(self):
         self.counter = LapCounter(gate())
         self.t = 0.
