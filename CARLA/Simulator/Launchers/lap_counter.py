@@ -1,4 +1,4 @@
-"""Simulator-owned, read-only lap observer. The bridge remains the only tick owner."""
+"""Invisible, read-only lap observer. The bridge remains the only tick owner."""
 import json
 import math
 import os
@@ -145,7 +145,7 @@ def main():
     count_pub = node.create_publisher(UInt32, '/sim/feedback/lap_count', qos)
     gate = counter = None
     version = None
-    last_publish = last_draw = 0.
+    last_publish = 0.
     previous = None
     hero_id = int(json.loads((output.parent / 'session.json').read_text()).get('hero_actor_id', 0))
     try:
@@ -163,7 +163,6 @@ def main():
                 if new != gate:
                     gate = new
                     counter = LapCounter(gate) if gate else None
-                    last_draw = 0.
             if counter:
                 hero_id = gate['hero_id']
                 hero = frame.find(hero_id)
@@ -187,14 +186,6 @@ def main():
                 status_pub.publish(String(data=json.dumps(result, allow_nan=False)))
                 count_pub.publish(UInt32(data=result['lap_count'] if result['available'] else 0))
                 previous, last_publish = identity, now
-            if counter and stamp-last_draw >= 1.:
-                corners = [carla.Location(x=x, y=y, z=gate['z']+.04) for x,y in counter.corners()]
-                try:
-                    for a,b in zip(corners, corners[1:]+corners[:1]):
-                        world.debug.draw_line(a,b,thickness=.05,color=carla.Color(0,255,110),life_time=1.5,persistent_lines=False)
-                except RuntimeError as error:
-                    print(f'Lap square visualization unavailable: {error}', flush=True)
-                last_draw = stamp
     finally:
         node.destroy_node()
         rclpy.try_shutdown()
