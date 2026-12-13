@@ -4,6 +4,7 @@ import argparse
 import errno
 import fcntl
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -17,8 +18,8 @@ import tarfile
 import tempfile
 import time
 from urllib.parse import quote
-from urllib.request import urlopen
-from urllib.error import URLError
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
 import zipfile
 
 
@@ -114,8 +115,7 @@ def show_download_progress(received, total, *, finished=False):
     print(("\r" if terminal else " ") + amount, end="\n" if finished or not terminal else "", flush=True)
 
 
-def copy_download(source, output, total):
-    received = 0
+def copy_download(source, output, total, *, received=0):
     last_update = time.monotonic()
     interval = 1 if sys.stdout.isatty() else 10
     read = getattr(source, "read1", source.read)
@@ -127,6 +127,61 @@ def copy_download(source, output, total):
             show_download_progress(received, total)
             last_update = now
     show_download_progress(received, total, finished=True)
+
+
+def download_https(source, partial, checksum, total, *, attempts=6):
+    """Resume verified release assets across network failures and installer runs."""
+    for attempt in range(attempts):
+        offset = partial.stat().st_size if partial.exists() else 0
+        if offset and (total is None or offset >= total):
+            if digest(partial) == checksum:
+                return
+            if total is not None:
+                partial.unlink()
+                offset = 0
+        headers = {"Accept-Encoding": "identity"}
+        if offset:
+            headers["Range"] = f"bytes={offset}-"
+            print(f"Resuming {partial.name} at {offset / (1024 * 1024):.1f} MiB.", flush=True)
+        try:
+            with urlopen(Request(source, headers=headers), timeout=90) as response:
+                status = response.status
+                if status == 206:
+                    match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", ""))
+                    if not match or int(match[1]) != offset or int(match[2]) < offset or int(match[2]) != int(match[3]) - 1 or (
+                            total is not None and int(match[3]) != total):
+                        partial.unlink(missing_ok=True)
+                        raise ValueError("Invalid download range; restarting safely.")
+                elif status == 200:
+                    # A server may ignore Range. Replace rather than append.
+                    offset = 0
+                else:
+                    raise ValueError(f"Unexpected download response: HTTP {status}")
+                with partial.open("ab" if offset else "wb") as output:
+                    copy_download(response, output, total, received=offset)
+            size = partial.stat().st_size
+            if total is not None and size < total:
+                raise EOFError(f"Download ended early ({size}/{total} bytes).")
+            if digest(partial) == checksum:
+                return
+            partial.unlink()
+            raise ValueError("SHA-256 check failed; restarting download.")
+        except HTTPError as error:
+            error.close()
+            if error.code == 416 and offset:
+                partial.unlink(missing_ok=True)
+            elif error.code not in (408, 429, 500, 502, 503, 504):
+                raise
+            failure = error
+        except (URLError, TimeoutError, ConnectionError, HTTPException, EOFError, ValueError) as error:
+            failure = error
+        if attempt + 1 == attempts:
+            raise RuntimeError(f"Download failed after {attempts} attempts: {failure}. "
+                               "Rerun the installer to reuse any saved partial download.") from failure
+        delay = min(2 ** attempt, 20)
+        print(f"\nDownload interrupted: {failure}. Retrying in {delay}s "
+              f"({attempt + 2}/{attempts}).", flush=True)
+        time.sleep(delay)
 
 
 def download_github(asset, args, partial, total):
@@ -166,6 +221,12 @@ def fetch(asset, args, cache, *, search_dirs=()):
     print(f"Downloading {name}…", flush=True)
     total = asset.get("bytes")
     total = total if type(total) is int and total > 0 else None
+    if not args.github_cli and source.startswith("https://"):
+        # A stable, checksum-keyed filename survives timeouts and Ctrl+C.
+        partial = target.with_name(target.name + ".part")
+        download_https(source, partial, checksum, total)
+        partial.replace(target)
+        return target
     with tempfile.TemporaryDirectory(dir=cache) as temporary:
         partial = Path(temporary) / name
         if args.github_cli:
