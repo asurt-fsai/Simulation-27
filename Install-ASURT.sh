@@ -151,9 +151,11 @@ stage_apt_sources() {
 }
 
 apt_for_asurt() {
+    local -a elevate=()
+    if [[ "$(id -u)" != 0 ]]; then elevate=(sudo); fi
     stage_apt_sources /etc/apt "$temp"
     # Keep cached indices for sources omitted from the installer-local view.
-    sudo apt-get -o "Dir::Etc::sourcelist=$temp/apt-sources.list" \
+    "${elevate[@]}" apt-get -o "Dir::Etc::sourcelist=$temp/apt-sources.list" \
         -o "Dir::Etc::sourceparts=$temp/apt-sources" -o APT::Get::List-Cleanup=false "$@"
 }
 
@@ -225,6 +227,39 @@ prepare_arm64_emulation() {
     echo 'AMD64 userspace emulation verified. ARM64 graphics and simulator performance are experimental.'
 }
 
+install_arm64_container_dependencies() {
+    local box=$1
+    # The translated guest cannot reliably perform setuid transitions (sudo).
+    # Run only dependency provisioning as container root, using Podman's
+    # existing rootless user namespace. No host mount or binfmt changes.
+    echo 'Installing Ubuntu 22.04 dependencies through Podman container root.'
+    {
+        declare -f stage_apt_sources apt_for_asurt install_full_dependencies
+        cat <<'ROOT_DEPENDENCIES'
+set -euo pipefail
+[[ "$(id -u)" == 0 && "$(dpkg --print-architecture)" == amd64 ]]
+source /etc/os-release
+[[ "$ID" == ubuntu && "$VERSION_ID" == 22.04 ]]
+temp=$(mktemp -d)
+trap 'rm -rf -- "$temp"' EXIT
+printf '%s' "$1" | base64 -d > "$temp/manifest.json"
+platform=linux
+with_wsl_runtime=false
+export DEBIAN_FRONTEND=noninteractive
+missing=()
+for name in python3 curl ca-certificates gh; do
+    dpkg-query -W -f='${db:Status-Status}' "$name" 2>/dev/null | grep -qx installed || missing+=("$name")
+done
+if ((${#missing[@]})); then
+    apt_for_asurt update
+    apt_for_asurt install -y "${missing[@]}"
+fi
+install_full_dependencies
+ROOT_DEPENDENCIES
+    } | podman exec -i --user 0 --workdir / --env HOME=/root "$box" \
+        bash -s -- "$(base64 -w0 "$temp/manifest.json")"
+}
+
 install_ubuntu_compatibility() {
     local box=asurt-ubuntu2204 status=0 started
     local image=docker.io/library/ubuntu:22.04 image_id image_arch
@@ -279,6 +314,11 @@ install_ubuntu_compatibility() {
                 apt-get --fix-broken install -y
             fi
         '
+        if [[ "$arm64_compatibility" == true ]]; then
+            install_arm64_container_dependencies "$box"
+            # The rest of the installer runs as the normal desktop user.
+            args+=(--skip-dependencies)
+        fi
     fi
     [[ -z "$manifest_source" ]] || args+=(--manifest "$manifest_source")
     [[ "$skip_dependencies" == false ]] || args+=(--skip-dependencies)
@@ -458,12 +498,9 @@ for key, name in bootstrap.items():
         sys.exit(f"ASURT {name} checksum verification failed.")
 PY
 
-if [[ "$compatibility" == true ]]; then
-    install_ubuntu_compatibility
-    exit
-fi
-
-if [[ "$skip_dependencies" == false && "$standalone" == false ]]; then
+install_full_dependencies() {
+    local url name
+    local -a packages missing
     if ! apt-cache show ros-humble-ros-base >/dev/null 2>&1; then
         echo "Installing the ROS 2 Ubuntu repository configurationâ€¦"
         url=$(python3 - <<'PY'
@@ -514,6 +551,15 @@ PY
         apt_for_asurt update
         apt_for_asurt install -y "${missing[@]}"
     fi
+}
+
+if [[ "$compatibility" == true ]]; then
+    install_ubuntu_compatibility
+    exit
+fi
+
+if [[ "$skip_dependencies" == false && "$standalone" == false ]]; then
+    install_full_dependencies
 fi
 if [[ "$platform" == windows && "$with_wsl_runtime" == true ]]; then
     mkdir -p -- "$root"

@@ -1,8 +1,10 @@
 """Regression coverage for the installer-local APT sources."""
 
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -53,15 +55,16 @@ dpkg() { printf '%s\n' "$fixture_architecture"; }
                 self.assertEqual(result.stdout.strip(), expected)
 
     def run_noble_install(self, root, *, existing=False, ipv4=True, ready=True, jammy=True, skip_dependencies=True,
-                          arm64=False, probe="ready", image_arch="amd64"):
+                          arm64=False, probe="ready", image_arch="amd64", root_status=0):
         installer = INSTALLER.read_text(encoding="utf-8")
-        functions = installer[installer.index("configure_ubuntu_compatibility_apt()"):installer.index("\nretire_standalone_shortcuts()")]
+        functions = installer[installer.index("stage_apt_sources()"):installer.index("\nretire_standalone_shortcuts()")]
+        functions += installer[installer.index("install_full_dependencies()"):installer.index('\nif [[ "$compatibility" == true ]]; then\n    install_ubuntu_compatibility')]
         script = functions + r'''
 set -euo pipefail
 root="$1"
 temp="$root"
 export PATH="$root/bin:$PATH"
-export FIXTURE_ROOT="$root" SETUP_STATUS="$4"
+export FIXTURE_ROOT="$root" SETUP_STATUS="$4" ROOT_STATUS="${10}"
 repository=asurt-fsai/Simulation-27
 branch=testing
 maps=all
@@ -75,10 +78,6 @@ container_version="$5"
 arm64_compatibility="$7"
 fixture_probe="$8"
 fixture_image_arch="$9"
-apt_for_asurt() {
-    printf '%s\n' "$*" >> "$root/host-apt-commands"
-    touch "$root/qemu-ready"
-}
 podman() {
     case "$1" in
         run)
@@ -102,7 +101,16 @@ podman() {
                 cp -- "$2" "$root/${3##*/}"
             fi
             ;;
-        exec) shift 4; "$@" ;;
+        exec)
+            if [[ "$2" == -i ]]; then
+                printf '%s\n' "$@" > "$root/root-exec-args"
+                shift 9
+                sed 's|^source /etc/os-release$|ID=ubuntu VERSION_ID=22.04|' |
+                    FIXTURE_CONTAINER_ROOT=true "$@"
+            else
+                shift 4; "$@"
+            fi
+            ;;
         logs) printf '%s\n' 'E: Unable to reach the Ubuntu mirror' ;;
     esac
 }
@@ -123,18 +131,56 @@ if [[ "$1" == true ]]; then
 fi
 exec "$@"
 ''',
-            "dpkg": '#!/bin/sh\necho "Unconfigured packages"\n',
-            "apt-get": '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FIXTURE_ROOT/apt-commands"\n',
+            "dpkg": '#!/bin/sh\nif [ "$1" = --print-architecture ]; then echo amd64; else echo "Unconfigured packages"; fi\n',
+            "id": '#!/bin/sh\nif [ "$FIXTURE_CONTAINER_ROOT" = true ]; then echo 0; else echo 1000; fi\n',
+            "sudo": r'''#!/bin/sh
+if [ "$FIXTURE_CONTAINER_ROOT" = true ]; then
+    echo 'sudo must not run in the translated guest' >&2
+    exit 91
+fi
+shift
+while [ "$1" = -o ]; do shift 2; done
+printf '%s\n' "$*" >> "$FIXTURE_ROOT/host-apt-commands"
+touch "$FIXTURE_ROOT/qemu-ready"
+''',
+            "apt-get": r'''#!/bin/sh
+while [ "$1" = -o ]; do shift 2; done
+if [ "$FIXTURE_CONTAINER_ROOT" = true ]; then
+    printf '%s\n' "$*" >> "$FIXTURE_ROOT/root-apt-commands"
+    exit "$ROOT_STATUS"
+fi
+printf '%s\n' "$*" >> "$FIXTURE_ROOT/apt-commands"
+''',
+            "apt-cache": "#!/bin/sh\nexit 1\n",
+            "dpkg-query": r'''#!/bin/sh
+case "$3" in
+    python3|curl|ca-certificates) echo installed ;;
+    *) exit 1 ;;
+esac
+''',
+            "python3": r'''#!/bin/sh
+if [ "$#" = 1 ] && [ "$1" = - ]; then
+    cat >/dev/null
+    echo https://github.com/ros-infrastructure/ros-apt-source/releases/download/test/ros2-apt-source_test.jammy_all.deb
+else
+    exec ''' + shlex.quote(sys.executable) + ' "$@"\nfi\n',
+            "curl": r'''#!/bin/sh
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = -o ]; then shift; touch "$1"; fi
+    shift
+done
+''',
         }
         for name, body in fixtures.items():
             executable = root / "bin" / name
             executable.write_text(body)
             executable.chmod(0o755)
-        (root / "Install-ASURT.sh").write_text('printf "%s\\n" "$@" > "$(dirname "$0")/forwarded"\n')
+        (root / "Install-ASURT.sh").write_text('printf "%s\\n" "$@" > "$(dirname "$0")/forwarded"\nid -u > "$(dirname "$0")/installer-uid"\n')
+        (root / "manifest.json").write_text('{"ubuntu_packages":["ros-humble-ros-base","python3-pip"]}')
         return subprocess.run(
             ["bash", "-c", script, "test-compat", str(root), str(existing).lower(), str(ipv4).lower(),
              str(0 if ready else 11), "22.04" if jammy else "24.04", str(skip_dependencies).lower(),
-             str(arm64).lower(), probe, image_arch],
+             str(arm64).lower(), probe, image_arch, str(root_status)],
             capture_output=True, text=True, check=False,
         )
 
@@ -163,6 +209,7 @@ exec "$@"
             self.assertIn('Acquire::Retries "3";', configuration)
             self.assertEqual((root / "apt-commands").read_text().splitlines(),
                              ["update", "--fix-broken install -y"])
+            self.assertFalse((root / "root-exec-args").exists())
             self.assertTrue((root / "forwarded").exists())
 
     def test_arm64_selects_amd64_and_preserves_working_emulation(self):
@@ -174,6 +221,7 @@ exec "$@"
                 args = (root / name).read_text().splitlines()
                 self.assertEqual(args[args.index("--platform") + 1], "linux/amd64")
             self.assertFalse((root / "host-apt-commands").exists())
+            self.assertFalse((root / "root-exec-args").exists())
             self.assertTrue((root / "forwarded").exists())
             self.assertTrue((root / ".ubuntu24-enter").exists())
 
@@ -195,6 +243,33 @@ exec "$@"
                 self.assertFalse((root / "created").exists())
                 self.assertFalse((root / "forwarded").exists())
                 self.assertEqual((root / "host-apt-commands").exists(), probe == "broken")
+
+    def test_arm64_installs_ros_as_container_root_then_runs_user_install(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "ASURT $workspace"
+            result = self.run_noble_install(root, arm64=True, existing=True, skip_dependencies=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((root / "created").exists())
+            self.assertFalse((root / "host-apt-commands").exists())
+            self.assertEqual((root / "root-exec-args").read_text().splitlines()[:10],
+                             ["exec", "-i", "--user", "0", "--workdir", "/", "--env", "HOME=/root",
+                              "asurt-ubuntu2204", "bash"])
+            commands = (root / "root-apt-commands").read_text().splitlines()
+            self.assertIn("install -y gh", commands)
+            self.assertTrue(any(line.startswith("install -y ") and line.endswith("/ros2-apt-source.deb")
+                                for line in commands))
+            self.assertIn("install -y ros-humble-ros-base python3-pip mesa-vulkan-drivers vulkan-tools xterm", commands)
+            self.assertEqual((root / "forwarded").read_text().splitlines().count("--skip-dependencies"), 1)
+            self.assertEqual((root / "installer-uid").read_text().strip(), "1000")
+            self.assertTrue((root / ".ubuntu24-enter").exists())
+
+    def test_arm64_failed_root_dependencies_never_launch_user_installer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self.run_noble_install(root, arm64=True, existing=True, skip_dependencies=False, root_status=42)
+            self.assertEqual(result.returncode, 42, result.stderr)
+            self.assertFalse((root / "forwarded").exists())
+            self.assertFalse((root / ".ubuntu24-enter").exists())
 
     def test_arm64_rejects_wrong_existing_container_without_changes(self):
         with tempfile.TemporaryDirectory() as directory:
