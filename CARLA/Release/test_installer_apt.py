@@ -15,6 +15,37 @@ UBUNTU = "http://archive.ubuntu.com/ubuntu"
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("awk"), "Bash and awk required")
 class AptSourcesTest(unittest.TestCase):
+    def test_host_compatibility_routing(self):
+        installer = INSTALLER.read_text(encoding="utf-8")
+        selection = installer[installer.index('if [[ "$ID" == ubuntu'):installer.index('if [[ "$standalone" == true ]]; then')]
+        validation = installer[installer.index('    if [[ "$ID" != ubuntu'):installer.index('    if [[ "$(id -u)" == 0 ]]; then')]
+        script = r'''
+set -eu
+ID="$1" VERSION_ID="$2" platform="$3" wsl2="$4" standalone="$5"
+compatibility=false
+architecture="$6"
+uname() { printf '%s\n' "$architecture"; }
+''' + selection + '\n' + validation + '\nprintf "%s\\n" "$compatibility"\n'
+        cases = [
+            ("ubuntu", "22.04", "linux", "false", "false", "x86_64", 0, "false"),
+            ("ubuntu", "22.04", "windows", "true", "false", "x86_64", 0, "false"),
+            ("ubuntu", "24.04", "linux", "false", "false", "x86_64", 0, "true"),
+            ("ubuntu", "26.04", "linux", "false", "false", "x86_64", 0, "true"),
+            ("ubuntu", "24.04", "linux", "false", "true", "x86_64", 0, "false"),
+            ("ubuntu", "26.04", "linux", "false", "true", "x86_64", 2, ""),
+            ("ubuntu", "26.04", "linux", "true", "false", "x86_64", 2, ""),
+            ("ubuntu", "26.04", "windows", "true", "false", "x86_64", 2, ""),
+            ("ubuntu", "26.04", "linux", "false", "false", "aarch64", 2, ""),
+            ("ubuntu", "25.10", "linux", "false", "false", "x86_64", 2, ""),
+            ("debian", "26.04", "linux", "false", "false", "x86_64", 2, ""),
+        ]
+        for *args, code, expected in cases:
+            with self.subTest(args=args):
+                result = subprocess.run(["bash", "-c", script, "test-host", *args],
+                                        capture_output=True, text=True, check=False)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stdout.strip(), expected)
+
     def run_noble_install(self, root, *, existing=False, ipv4=True, ready=True, jammy=True, skip_dependencies=True):
         installer = INSTALLER.read_text(encoding="utf-8")
         functions = installer[installer.index("configure_ubuntu_compatibility_apt()"):installer.index("\nretire_standalone_shortcuts()")]

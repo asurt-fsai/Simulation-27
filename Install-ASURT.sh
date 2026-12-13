@@ -55,7 +55,7 @@ case "$platform" in
 esac
 
 source /etc/os-release
-if [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 && "$platform" == linux &&
+if [[ "$ID" == ubuntu && ( "$VERSION_ID" == 24.04 || "$VERSION_ID" == 26.04 ) && "$platform" == linux &&
       "$wsl2" == false && "$standalone" == false ]]; then
     compatibility=true
 fi
@@ -195,7 +195,7 @@ install_ubuntu_compatibility() {
     local -a graphics=() args=(bash "$temp/Install-ASURT.sh" --repository "$repository" --branch "$branch" --root "$root" --maps "$maps")
     export DBX_CONTAINER_MANAGER=podman
     if ! command -v distrobox-enter >/dev/null || ! command -v podman >/dev/null; then
-        echo 'Install Distrobox and Podman to run the full ASURT stack on Ubuntu 24.04.' >&2
+        echo 'Install Distrobox and Podman to run the full ASURT stack on Ubuntu 24.04 or 26.04.' >&2
         return 2
     fi
     podman container exists "$box" || status=$?
@@ -235,6 +235,7 @@ install_ubuntu_compatibility() {
     [[ "$skip_dependencies" == false ]] || args+=(--skip-dependencies)
     echo 'Installing the full ASURT stack in the Ubuntu 22.04 compatibility environment.'
     args+=("${compatibility_args[@]}")
+    # Preserve the existing entry filename for installed launchers and updates.
     cat > "$temp/ubuntu24-enter" <<'ENTRY'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -286,8 +287,9 @@ trap 'rm -rf -- "$temp"' EXIT
 
 if [[ "$skip_dependencies" == false ]]; then
     if [[ "$ID" != ubuntu || "$(uname -m)" != x86_64 ||
-          ( "$VERSION_ID" != 22.04 && ( "$VERSION_ID" != 24.04 || ( "$standalone" == false && "$compatibility" == false ) ) ) ]]; then
-        echo 'Use Ubuntu 22.04 x86-64 or native Ubuntu 24.04 x86-64.' >&2
+          ( "$VERSION_ID" != 22.04 && "$compatibility" == false &&
+            ( "$VERSION_ID" != 24.04 || "$standalone" == false ) ) ]]; then
+        echo 'Use Ubuntu 22.04 x86-64, or native Ubuntu 24.04/26.04 x86-64 for the full stack. Standalone supports 22.04/24.04.' >&2
         exit 2
     fi
     if [[ "$(id -u)" == 0 ]]; then
