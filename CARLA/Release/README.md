@@ -158,6 +158,8 @@ Apple Silicon virtual machines and other ARM64 Ubuntu 26.04 desktops can use the
 
 CPU translation does not provide Vulkan hardware acceleration. UTM's display backend and guest GPU driver must independently provide a suitable Vulkan device; software rendering can be very slow or fail. Full simulator execution, CUDA, and graphics performance on ARM64 are not yet qualified. Standalone CARLA and Windows ARM64 are not enabled. If translation fails, check the installer diagnostic instead of bypassing its architecture guard.
 
+On translated AMD64 guests, sudo may fail with an effective-UID or nosuid error. The ARM64 installer provisions ROS and system dependencies through Podman's existing container-root execution, then installs ASURT as the normal desktop user. Rerun the updated installer to reuse an existing compatible container; no host security or mount changes are required.
+
 ## Standalone CARLA on Ubuntu
 
 Use `--standalone` on native Ubuntu 22.04 or 24.04 x86-64 for the CARLA server and maps. It uses a separate installation directory. Use `--maps none` to install only the bundled map.
