@@ -152,6 +152,12 @@ On native Ubuntu 24.04 or 26.04 x86-64, run the Linux installer normally to get 
 bash Install-ASURT.sh --maps all
 ```
 
+### Ubuntu 26.04 ARM64 (experimental)
+
+Apple Silicon virtual machines and other ARM64 Ubuntu 26.04 desktops can use the same command. The installer explicitly selects an AMD64 Ubuntu 22.04 container and probes execution before installing the existing x86-64 CARLA/ROS stack. It reuses working x86-64 translation (including Rosetta in an Apple Virtualization guest), or installs the Ubuntu qemu-user and qemu-user-binfmt packages if AMD64 execution fails with an exec-format error. No ARM-native CARLA build is included.
+
+CPU translation does not provide Vulkan hardware acceleration. UTM's display backend and guest GPU driver must independently provide a suitable Vulkan device; software rendering can be very slow or fail. Full simulator execution, CUDA, and graphics performance on ARM64 are not yet qualified. Standalone CARLA and Windows ARM64 are not enabled. If translation fails, check the installer diagnostic instead of bypassing its architecture guard.
+
 ## Standalone CARLA on Ubuntu
 
 Use `--standalone` on native Ubuntu 22.04 or 24.04 x86-64 for the CARLA server and maps. It uses a separate installation directory. Use `--maps none` to install only the bundled map.

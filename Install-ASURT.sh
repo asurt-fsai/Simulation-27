@@ -55,9 +55,16 @@ case "$platform" in
 esac
 
 source /etc/os-release
+architecture=$(dpkg --print-architecture)
+arm64_compatibility=false
 if [[ "$ID" == ubuntu && ( "$VERSION_ID" == 24.04 || "$VERSION_ID" == 26.04 ) && "$platform" == linux &&
       "$wsl2" == false && "$standalone" == false ]]; then
-    compatibility=true
+    if [[ "$architecture" == amd64 ]]; then
+        compatibility=true
+    elif [[ "$architecture" == arm64 && "$VERSION_ID" == 26.04 ]]; then
+        compatibility=true
+        arm64_compatibility=true
+    fi
 fi
 if [[ "$standalone" == true ]]; then
     if [[ "$platform" != linux || "$with_wsl_runtime" == true || "$wsl2" == true ]]; then
@@ -190,21 +197,63 @@ APT
     podman cp "$temp/jammy-apt.conf" "$box:/etc/apt/apt.conf.d/99-asurt-ubuntu2204"
 }
 
+prepare_arm64_emulation() {
+    local image=$1 output
+    local -a probe=(podman run --rm --platform linux/amd64 "$image" dpkg --print-architecture)
+    # Prefer an already configured translator (including Rosetta). Only install
+    # QEMU when executing the AMD64 image actually fails with an exec format error.
+    if ! output=$("${probe[@]}" 2>"$temp/amd64-probe.log"); then
+        if [[ "$skip_dependencies" == false ]] && grep -qi 'exec format error' "$temp/amd64-probe.log"; then
+            echo 'Installing Ubuntu QEMU userspace emulation for the AMD64 ASURT runtime.'
+            apt_for_asurt update
+            apt_for_asurt install -y qemu-user qemu-user-binfmt
+            if ! output=$("${probe[@]}" 2>"$temp/amd64-probe.log"); then
+                cat "$temp/amd64-probe.log" >&2
+                echo 'AMD64 emulation is not working. Check binfmt registration and rerun the installer.' >&2
+                return 2
+            fi
+        else
+            cat "$temp/amd64-probe.log" >&2
+            echo 'Could not execute the AMD64 Ubuntu image. Check Podman and x86-64 emulation.' >&2
+            return 2
+        fi
+    fi
+    if [[ "$output" != amd64 ]]; then
+        echo "Expected an AMD64 Ubuntu image; got $output." >&2
+        return 2
+    fi
+    echo 'AMD64 userspace emulation verified. ARM64 graphics and simulator performance are experimental.'
+}
+
 install_ubuntu_compatibility() {
     local box=asurt-ubuntu2204 status=0 started
+    local image=docker.io/library/ubuntu:22.04 image_id image_arch
+    local -a image_platform=()
     local -a graphics=() args=(bash "$temp/Install-ASURT.sh" --repository "$repository" --branch "$branch" --root "$root" --maps "$maps")
     export DBX_CONTAINER_MANAGER=podman
     if ! command -v distrobox-enter >/dev/null || ! command -v podman >/dev/null; then
         echo 'Install Distrobox and Podman to run the full ASURT stack on Ubuntu 24.04 or 26.04.' >&2
         return 2
     fi
+    if [[ "$arm64_compatibility" == true ]]; then
+        image_platform=(--platform linux/amd64)
+        prepare_arm64_emulation "$image"
+    fi
     podman container exists "$box" || status=$?
     if [[ "$status" == 1 ]]; then
-        if command -v nvidia-smi >/dev/null && nvidia-smi -L >/dev/null 2>&1; then graphics=(--nvidia); fi
-        distrobox-create --yes --no-entry --name "$box" --image docker.io/library/ubuntu:22.04 \
+        if [[ "$arm64_compatibility" == false ]] && command -v nvidia-smi >/dev/null && nvidia-smi -L >/dev/null 2>&1; then graphics=(--nvidia); fi
+        distrobox-create --yes --no-entry --name "$box" --image "$image" "${image_platform[@]}" \
             --additional-packages 'mesa-vulkan-drivers python3' "${graphics[@]}" </dev/null
     elif [[ "$status" != 0 ]]; then
         return "$status"
+    fi
+    if [[ "$arm64_compatibility" == true ]]; then
+        image_id=$(podman container inspect --format '{{.Image}}' "$box")
+        image_arch=$(podman image inspect --format '{{.Architecture}}' "$image_id")
+        if [[ "$image_arch" != amd64 ]]; then
+            echo "Existing $box container is $image_arch, not amd64. Rename or remove that container manually before retrying; your files have not been changed." >&2
+            return 2
+        fi
     fi
     podman cp "$box:/usr/lib/os-release" "$temp/jammy-os-release"
     if ! grep -Eq '^ID="?ubuntu"?$' "$temp/jammy-os-release" ||
@@ -286,10 +335,10 @@ fi
 trap 'rm -rf -- "$temp"' EXIT
 
 if [[ "$skip_dependencies" == false ]]; then
-    if [[ "$ID" != ubuntu || "$(uname -m)" != x86_64 ||
+    if [[ "$ID" != ubuntu || ( "$architecture" != amd64 && "$arm64_compatibility" == false ) ||
           ( "$VERSION_ID" != 22.04 && "$compatibility" == false &&
             ( "$VERSION_ID" != 24.04 || "$standalone" == false ) ) ]]; then
-        echo 'Use Ubuntu 22.04 x86-64, or native Ubuntu 24.04/26.04 x86-64 for the full stack. Standalone supports 22.04/24.04.' >&2
+        echo 'Use Ubuntu 22.04/24.04/26.04 AMD64, or Ubuntu 26.04 ARM64 (experimental AMD64 emulation) for the full stack. Standalone supports AMD64 22.04/24.04.' >&2
         exit 2
     fi
     if [[ "$(id -u)" == 0 ]]; then

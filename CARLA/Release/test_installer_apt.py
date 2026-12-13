@@ -17,27 +17,33 @@ UBUNTU = "http://archive.ubuntu.com/ubuntu"
 class AptSourcesTest(unittest.TestCase):
     def test_host_compatibility_routing(self):
         installer = INSTALLER.read_text(encoding="utf-8")
-        selection = installer[installer.index('if [[ "$ID" == ubuntu'):installer.index('if [[ "$standalone" == true ]]; then')]
+        selection = installer[installer.index('architecture=$(dpkg --print-architecture)'):installer.index('if [[ "$standalone" == true ]]; then')]
         validation = installer[installer.index('    if [[ "$ID" != ubuntu'):installer.index('    if [[ "$(id -u)" == 0 ]]; then')]
         script = r'''
 set -eu
 ID="$1" VERSION_ID="$2" platform="$3" wsl2="$4" standalone="$5"
 compatibility=false
-architecture="$6"
-uname() { printf '%s\n' "$architecture"; }
-''' + selection + '\n' + validation + '\nprintf "%s\\n" "$compatibility"\n'
+fixture_architecture="$6"
+dpkg() { printf '%s\n' "$fixture_architecture"; }
+''' + selection + '\n' + validation + '\nprintf "%s %s\\n" "$compatibility" "$arm64_compatibility"\n'
         cases = [
-            ("ubuntu", "22.04", "linux", "false", "false", "x86_64", 0, "false"),
-            ("ubuntu", "22.04", "windows", "true", "false", "x86_64", 0, "false"),
-            ("ubuntu", "24.04", "linux", "false", "false", "x86_64", 0, "true"),
-            ("ubuntu", "26.04", "linux", "false", "false", "x86_64", 0, "true"),
-            ("ubuntu", "24.04", "linux", "false", "true", "x86_64", 0, "false"),
-            ("ubuntu", "26.04", "linux", "false", "true", "x86_64", 2, ""),
-            ("ubuntu", "26.04", "linux", "true", "false", "x86_64", 2, ""),
-            ("ubuntu", "26.04", "windows", "true", "false", "x86_64", 2, ""),
-            ("ubuntu", "26.04", "linux", "false", "false", "aarch64", 2, ""),
-            ("ubuntu", "25.10", "linux", "false", "false", "x86_64", 2, ""),
-            ("debian", "26.04", "linux", "false", "false", "x86_64", 2, ""),
+            ("ubuntu", "22.04", "linux", "false", "false", "amd64", 0, "false false"),
+            ("ubuntu", "22.04", "windows", "true", "false", "amd64", 0, "false false"),
+            ("ubuntu", "24.04", "linux", "false", "false", "amd64", 0, "true false"),
+            ("ubuntu", "26.04", "linux", "false", "false", "amd64", 0, "true false"),
+            ("ubuntu", "24.04", "linux", "false", "true", "amd64", 0, "false false"),
+            ("ubuntu", "26.04", "linux", "false", "true", "amd64", 2, ""),
+            ("ubuntu", "26.04", "linux", "true", "false", "amd64", 2, ""),
+            ("ubuntu", "26.04", "windows", "true", "false", "amd64", 2, ""),
+            ("ubuntu", "26.04", "linux", "false", "false", "arm64", 0, "true true"),
+            ("ubuntu", "26.04", "linux", "false", "true", "arm64", 2, ""),
+            ("ubuntu", "26.04", "linux", "true", "false", "arm64", 2, ""),
+            ("ubuntu", "26.04", "windows", "true", "false", "arm64", 2, ""),
+            ("ubuntu", "24.04", "linux", "false", "false", "arm64", 2, ""),
+            ("ubuntu", "22.04", "linux", "false", "false", "arm64", 2, ""),
+            ("ubuntu", "26.04", "linux", "false", "false", "armhf", 2, ""),
+            ("ubuntu", "25.10", "linux", "false", "false", "amd64", 2, ""),
+            ("debian", "26.04", "linux", "false", "false", "amd64", 2, ""),
         ]
         for *args, code, expected in cases:
             with self.subTest(args=args):
@@ -46,7 +52,8 @@ uname() { printf '%s\n' "$architecture"; }
                 self.assertEqual(result.returncode, code, result.stderr)
                 self.assertEqual(result.stdout.strip(), expected)
 
-    def run_noble_install(self, root, *, existing=False, ipv4=True, ready=True, jammy=True, skip_dependencies=True):
+    def run_noble_install(self, root, *, existing=False, ipv4=True, ready=True, jammy=True, skip_dependencies=True,
+                          arm64=False, probe="ready", image_arch="amd64"):
         installer = INSTALLER.read_text(encoding="utf-8")
         functions = installer[installer.index("configure_ubuntu_compatibility_apt()"):installer.index("\nretire_standalone_shortcuts()")]
         script = functions + r'''
@@ -65,9 +72,29 @@ compatibility_args=(--no-shortcuts)
 container_exists="$2"
 ipv4_reachable="$3"
 container_version="$5"
+arm64_compatibility="$7"
+fixture_probe="$8"
+fixture_image_arch="$9"
+apt_for_asurt() {
+    printf '%s\n' "$*" >> "$root/host-apt-commands"
+    touch "$root/qemu-ready"
+}
 podman() {
     case "$1" in
-        container) [[ "$container_exists" == true ]] ;;
+        run)
+            printf '%s\n' "$@" > "$root/probe-args"
+            case "$fixture_probe" in
+                ready) printf 'amd64\n' ;;
+                fallback) if [[ -f "$root/qemu-ready" ]]; then printf 'amd64\n'; else echo 'exec format error' >&2; return 126; fi ;;
+                broken) echo 'exec format error' >&2; return 126 ;;
+                network) echo 'network unavailable' >&2; return 125 ;;
+                wrong) printf 'arm64\n' ;;
+            esac
+            ;;
+        container)
+            if [[ "$2" == inspect ]]; then printf 'fixture-image\n'; else [[ "$container_exists" == true ]]; fi
+            ;;
+        image) printf '%s\n' "$fixture_image_arch" ;;
         cp)
             if [[ "$2" == asurt-ubuntu2204:/usr/lib/os-release ]]; then
                 printf 'ID=ubuntu\nVERSION_ID="%s"\n' "$container_version" > "$3"
@@ -106,7 +133,8 @@ exec "$@"
         (root / "Install-ASURT.sh").write_text('printf "%s\\n" "$@" > "$(dirname "$0")/forwarded"\n')
         return subprocess.run(
             ["bash", "-c", script, "test-compat", str(root), str(existing).lower(), str(ipv4).lower(),
-             str(0 if ready else 11), "22.04" if jammy else "24.04", str(skip_dependencies).lower()],
+             str(0 if ready else 11), "22.04" if jammy else "24.04", str(skip_dependencies).lower(),
+             str(arm64).lower(), probe, image_arch],
             capture_output=True, text=True, check=False,
         )
 
@@ -136,6 +164,47 @@ exec "$@"
             self.assertEqual((root / "apt-commands").read_text().splitlines(),
                              ["update", "--fix-broken install -y"])
             self.assertTrue((root / "forwarded").exists())
+
+    def test_arm64_selects_amd64_and_preserves_working_emulation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self.run_noble_install(root, arm64=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for name in ("created", "probe-args"):
+                args = (root / name).read_text().splitlines()
+                self.assertEqual(args[args.index("--platform") + 1], "linux/amd64")
+            self.assertFalse((root / "host-apt-commands").exists())
+            self.assertTrue((root / "forwarded").exists())
+            self.assertTrue((root / ".ubuntu24-enter").exists())
+
+    def test_arm64_provisions_qemu_only_for_exec_format_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self.run_noble_install(root, arm64=True, probe="fallback", skip_dependencies=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / "host-apt-commands").read_text().splitlines(),
+                             ["update", "install -y qemu-user qemu-user-binfmt"])
+            self.assertTrue((root / "forwarded").exists())
+
+    def test_arm64_fails_before_install_if_emulation_is_unusable(self):
+        for probe in ("broken", "network", "wrong"):
+            with self.subTest(probe=probe), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                result = self.run_noble_install(root, arm64=True, probe=probe, skip_dependencies=False)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertFalse((root / "created").exists())
+                self.assertFalse((root / "forwarded").exists())
+                self.assertEqual((root / "host-apt-commands").exists(), probe == "broken")
+
+    def test_arm64_rejects_wrong_existing_container_without_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self.run_noble_install(root, arm64=True, existing=True, image_arch="arm64")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("not amd64", result.stderr)
+            self.assertFalse((root / "created").exists())
+            self.assertFalse((root / "forwarded").exists())
+            self.assertFalse((root / "99-asurt-ubuntu2204").exists())
 
     def test_noble_shows_the_container_error_when_bootstrap_fails(self):
         with tempfile.TemporaryDirectory() as directory:
