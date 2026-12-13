@@ -144,9 +144,9 @@ Installer updates keep module selections and switches in `Settings/` and
 leave local build directories in place. A module selected as **Local**
 continues to use its selected executable after an upgrade.
 
-## Full ASURT on Ubuntu 24.04
+## Full ASURT on Ubuntu 24.04 and 26.04
 
-On native Ubuntu 24.04 x86-64, run the Linux installer normally to get the driving window, System Manager, ROS modules, and tools. The installer uses Distrobox and Podman to run the existing Ubuntu 22.04 build. Your workspace and settings are in your home directory, and the regular ASURT shortcuts enter the compatibility environment automatically.
+On native Ubuntu 24.04 or 26.04 x86-64, run the Linux installer normally to get the driving window, System Manager, ROS modules, and tools. The installer uses Distrobox and Podman to run the existing Ubuntu 22.04 build. Your workspace and settings are in your home directory, and the regular ASURT shortcuts enter the compatibility environment automatically. Ubuntu 26.04 uses the same compatibility container and entry point; native GPU and desktop acceptance remains to be verified. Standalone CARLA on 26.04 is not included in this compatibility change.
 
 ```bash
 bash Install-ASURT.sh --maps all
