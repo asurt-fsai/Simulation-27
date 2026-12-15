@@ -360,6 +360,20 @@ def validate_car_start(world, hero, tf, args) -> None:
     print(f"Start footprint clearance verified against {len(managed)} managed cones.")
 
 
+def spawn_noise_settings():
+    # Resolve release-owned settings before any editable workspace fallback.
+    root = Path(os.environ.get("ASURT_ROOT", Path(__file__).resolve().parent))
+    candidates = [root / "libexec/asurt-stock-tools/RViz", root / "tools/RViz"]
+    for parent in Path(__file__).resolve().parents:
+        candidates.extend((parent / "Tools/RViz", parent / "tools/RViz", parent / "RViz"))
+    for directory in candidates:
+        if (directory / "slam_settings.py").is_file():
+            sys.path.insert(0, str(directory))
+            from slam_settings import read_sim_settings, perturb_spawn
+            return read_sim_settings(), perturb_spawn
+    raise RuntimeError("Missing ASURT simulation settings helper; repair the installation.")
+
+
 def place_hero(cones, args, carla, world, *, preview: bool = False):
     tf, width = car_start_transform(cones, args, carla, world)
     print(f"Track start: x={tf.location.x:.3f} y={tf.location.y:.3f} "
@@ -392,7 +406,7 @@ def place_hero(cones, args, carla, world, *, preview: bool = False):
             config = BRIDGE / "config" / "carla_interface_config.yaml"
         print("Creating missing FSAI hero with the existing ASURT physics configuration...")
         result = subprocess.run([sys.executable, str(BRIDGE / "scripts" / "spawn_asurt_hero.py"),
-                                 "--config", str(config)], capture_output=True, text=True, timeout=40)
+                                 "--config", str(config), "--exact-start"], capture_output=True, text=True, timeout=40)
         if result.returncode:
             raise RuntimeError(f"FSAI spawn helper failed: {result.stderr[-900:]} {result.stdout[-900:]}")
         hero = find_hero(world)
@@ -404,7 +418,11 @@ def place_hero(cones, args, carla, world, *, preview: bool = False):
 
     # Check the actual car footprint (not an arbitrary radius around its
     # root) against managed cone geometry before any car-control mutation.
+    nominal_tf = tf
+    settings, perturb = spawn_noise_settings()
+    tf = perturb(nominal_tf, carla, settings)
     validate_car_start(world, hero, tf, args)
+    print(f"Actual start: x={tf.location.x:.3f} y={tf.location.y:.3f} yaw={tf.rotation.yaw:.2f}")
 
     lap_state = None
     if args.state.exists():
@@ -426,8 +444,8 @@ def place_hero(cones, args, carla, world, *, preview: bool = False):
     hero.set_target_angular_velocity(zero)
     if lap_state is not None:
         lap_state['lap_gate'] = {'id': uuid4().hex, 'hero_id': hero.id,
-                                 'x': tf.location.x, 'y': tf.location.y, 'z': tf.location.z,
-                                 'yaw_deg': tf.rotation.yaw, 'width_m': width}
+                                 'x': nominal_tf.location.x, 'y': nominal_tf.location.y, 'z': nominal_tf.location.z,
+                                 'yaw_deg': nominal_tf.rotation.yaw, 'width_m': width}
         _write_state(args.state, lap_state)
     print(f"Positioned existing FSAI hero id={hero.id} from ({old.location.x:.2f},"
           f"{old.location.y:.2f}) to track start; ROS sensors and physics configuration retained.")

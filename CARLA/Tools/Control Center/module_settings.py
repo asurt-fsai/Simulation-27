@@ -142,16 +142,37 @@ class ModuleSettings:
         noise.pack(fill="x")
         ttk.Label(noise, text="Horizontal standard deviation per axis in metres. Use 0 for exact positions.").pack(anchor="w")
         try:
-            current = slam_settings.read_settings()
+            current = slam_settings.read_sim_settings()
         except (OSError, ValueError):
-            current = dict.fromkeys(slam_settings.MODES, 0.0)
+            current = dict.fromkeys(slam_settings.KEYS, 0.0)
         values = {}
+        headings = ttk.Frame(noise)
+        headings.pack(fill="x")
+        ttk.Label(headings, text="", width=12).pack(side="left")
+        for label in ("Position SD (m)", "Missing (%)", "Ghost (%)"):
+            ttk.Label(headings, text=label, width=18).pack(side="left")
         for key, label in zip(slam_settings.MODES, ("FakeMAP", "FakeSLAM")):
             row = ttk.Frame(noise)
             row.pack(fill="x", pady=(5, 0))
             ttk.Label(row, text=label, width=12).pack(side="left")
+            for field in (key, key + "_missing_pct", key + "_ghost_pct"):
+                values[field] = tk.StringVar(self.window, value=str(current[field]))
+                ttk.Entry(row, textvariable=values[field], width=15).pack(side="left", padx=(0, 7))
+        ttk.Label(noise, text="Faults remain fixed while mapping a course; ghosts are virtual only.",
+                  wraplength=700).pack(anchor="w", pady=(5, 0))
+
+        spawn = ttk.LabelFrame(panel, text="Initial car spawn noise", padding=10)
+        spawn.pack(fill="x", pady=(10, 0))
+        ttk.Label(spawn, text="Random symmetric limits, sampled again on each spawn or Place Car. Zero disables an axis.",
+                  wraplength=700).pack(anchor="w")
+        row = ttk.Frame(spawn)
+        row.pack(fill="x", pady=(5, 0))
+        for key, label in zip(slam_settings.SPAWN_KEYS, ("Forward +/- cm", "Lateral +/- cm", "Yaw +/- degrees")):
+            cell = ttk.Frame(row)
+            cell.pack(side="left", padx=(0, 15))
+            ttk.Label(cell, text=label).pack(anchor="w")
             values[key] = tk.StringVar(self.window, value=str(current[key]))
-            ttk.Entry(row, textvariable=values[key], width=12).pack(side="left")
+            ttk.Entry(cell, textvariable=values[key], width=15).pack(anchor="w")
 
         planner = ttk.LabelFrame(panel, text="Autonomous planner", padding=10)
         planner.pack(fill="x", pady=(10, 0))
@@ -163,7 +184,7 @@ class ModuleSettings:
 
         def save():
             try:
-                configuration = {key: slam_settings.validate_noise(float(value.get())) for key, value in values.items()}
+                configuration = slam_settings.validate_settings({key: float(value.get()) for key, value in values.items()})
                 topic = self.planner_choices[self.planner_choice.get()]
                 if topic != module_control.autonomous_planner():
                     module_control.save_autonomous_planner(topic)

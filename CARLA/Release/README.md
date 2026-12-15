@@ -31,6 +31,10 @@ the matching runtime is missing from the cache, rerun the installer to
 provision it. Rebooting Ubuntu after an NVIDIA package update loads the
 new kernel module. [Ubuntu NVIDIA driver troubleshooting](https://ubuntu.com/server/docs/how-to/graphics/install-nvidia-drivers/)
 
+**Sim Settings** (Module Settings) supports independent FakeMAP and FakeSLAM position standard deviation (metres), missing cone percentage and ghost cone percentage. Counts are rounded from the original verified course; missing cones are omitted and virtual ghosts are placed 0.5-3 m around randomly selected original cone locations. The generated faults stay stable during an episode and are reseeded on provider restart or CARLA world reset. FakeSLAM still accumulates only cones inside its forward observation footprint. Physical cones, sensors and ground truth are unchanged.
+
+Initial car spawn noise is a separate group: maximum forward/lateral displacement in centimetres and maximum yaw deviation in degrees. Each spawn or Track Importer Place Car draws independent uniform signed offsets within the configured limits. Zero preserves exact placement. Preview remains nominal and read-only; actual placement checks the perturbed footprint and keeps the lap gate at the nominal start. Stop the car before placing it. All new settings default to zero and persist alongside the existing noise settings.
+
 Mission and controller modules remain opt-in. Use **ASURT CARLA System Manager** for module switches and **ASURT CARLA Map Packs** for map loading.
 
 **Trackdraw** opens from System Manager with the simulator stopped. **Track Importer** and **Weather Editor** become available when the driving session is ready. A failed optional sensor or perception module is reported in System Manager while the driving session stays available. The packaged launcher uses Ubuntu's matching NumPy, OpenCV, SciPy, and ROS libraries even if the caller has a separate Python environment.
