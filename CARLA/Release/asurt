@@ -59,6 +59,23 @@ if [[ -n "$cuda_root" && -d "$cuda_root/onnxruntime" && ${CUDA_VISIBLE_DEVICES-a
     done
 fi
 export PYTHONPATH="$PYTHONPATH:/usr/lib/python3/dist-packages:${ASURT_CUDA_SITE:+$ASURT_CUDA_SITE:}$ort_cpu"
+# Publish the verified shared Torch sites as opt-in module runtime resources.
+# Do not add them to the core ROS process's PYTHONPATH or LD_LIBRARY_PATH.
+export ASURT_BUNDLED_TORCH_CPU_SITE= ASURT_BUNDLED_TORCH_GPU_SITE= ASURT_BUNDLED_TORCH_SITE=
+if [[ -f "$root/bin/torch-runtime.json" ]]; then
+    torch_key=$(sha256sum "$root/bin/torch-runtime.json")
+    torch_root="$data_root/torch-runtime/${torch_key%% *}"
+    if [[ -f "$torch_root/cpu/.verified" ]]; then
+        export ASURT_BUNDLED_TORCH_CPU_SITE="$torch_root/cpu"
+        export ASURT_BUNDLED_TORCH_SITE="$ASURT_BUNDLED_TORCH_CPU_SITE"
+    fi
+    if [[ -f "$torch_root/gpu/.verified" ]]; then
+        export ASURT_BUNDLED_TORCH_GPU_SITE="$torch_root/gpu"
+        if [[ "$ASURT_INFERENCE_BACKEND" == cuda ]]; then
+            export ASURT_BUNDLED_TORCH_SITE="$ASURT_BUNDLED_TORCH_GPU_SITE"
+        fi
+    fi
+fi
 action="${1:-start}"
 shift || true
 if [[ "$action" == tools ]]; then action=manager; fi

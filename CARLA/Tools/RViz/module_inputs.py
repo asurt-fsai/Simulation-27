@@ -2,6 +2,7 @@
 
 import ast
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -399,3 +400,140 @@ def live_inputs(output, drive, domain, *, routed_drive=""):
         if node is not None:
             node.destroy_node()
         context.try_shutdown()
+
+
+def message_stamp(message):
+    stamp = getattr(getattr(message, 'header', None), 'stamp', None)
+    if stamp is None:
+        stamp = getattr(message, 'clock', None)
+    if stamp is None:
+        return None
+    return int(stamp.sec) * 1_000_000_000 + int(stamp.nanosec)
+
+
+class TopicSample:
+    """Reception rates use a monotonic clock; source rewinds are separate."""
+    def __init__(self):
+        self.count = 0
+        self.first = self.last = self.stamp = None
+        self.rewinds = 0
+        self.frame = None
+        self.path_valid = None
+        self.status = None
+
+    def receive(self, message, now):
+        self.count += 1
+        if self.first is None:
+            self.first = now
+        self.last = now
+        stamp = message_stamp(message)
+        if stamp is not None:
+            if self.stamp is not None and stamp < self.stamp:
+                self.rewinds += 1
+            self.stamp = stamp
+        self.frame = getattr(getattr(message, 'header', None), 'frame_id', None)
+        if hasattr(message, 'poses') and all(hasattr(p, 'pose') for p in message.poses):
+            self.path_valid = (len(message.poses) >= 2 and all(
+                math.isfinite(p.pose.position.x) and math.isfinite(p.pose.position.y)
+                for p in message.poses) and self.frame == 'map')
+        data = getattr(message, 'data', None)
+        if isinstance(data, str) and len(data) <= 65536:
+            try:
+                value = json.loads(data)
+                if isinstance(value, dict):
+                    self.status = {key: value[key] for key in ('state', 'reason', 'valid', 'inference_ms', 'model_error')
+                                   if key in value}
+            except ValueError:
+                pass
+
+    def report(self, now):
+        duration = self.last - self.first if self.count >= 2 else 0
+        return {'messages': self.count, 'hz': round((self.count - 1) / duration, 2) if duration > 0 else None,
+                'age_s': round(now - self.last, 3) if self.last is not None else None,
+                'stamp_ns': self.stamp, 'stamp_rewinds': self.rewinds, 'frame': self.frame,
+                'map_path_valid': self.path_valid, 'diagnostic': self.status}
+
+
+def sample_module(output, drive, domain, inputs, *, duration=4.0):
+    """Read-only, bounded graph and data inspection in the active session domain.
+
+    No topic remaps, new publishers, controller commands or ROS daemon needed.
+    A quiet topic is not proof of failure (some topics are event driven).
+    """
+    import rclpy
+    from rclpy.context import Context
+    from rclpy.executors import SingleThreadedExecutor
+    from rclpy.node import Node
+    from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
+    from rosidl_runtime_py.utilities import get_message
+    context = Context()
+    context.init(args=[], domain_id=domain)
+    node = None
+    executor = None
+    try:
+        node = Node(f'asurt_module_probe_{os.getpid()}', context=context, start_parameter_services=False)
+        executor = SingleThreadedExecutor(context=context)
+        executor.add_node(node)
+        wall_start, monotonic_start = time.time(), time.monotonic()
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline:
+            executor.spin_once(timeout_sec=0.1)
+        graph = dict(node.get_topic_names_and_types())
+        wanted = {'/clock': CLOCK, '/odom': ODOMETRY, **inputs}
+        owners = set()
+        for topic in filter(None, (output, drive)):
+            wanted.setdefault(topic, BUILTIN_PUBLISHERS.get(topic))
+            owners.update((p.node_name, p.node_namespace) for p in node.get_publishers_info_by_topic(topic)
+                          if p.node_name not in ('asurt_controller_relay', 'asurt_planner_path_buffer'))
+        if len(owners) == 1:
+            owner = next(iter(owners))
+            try:
+                for topic, kinds in node.get_subscriber_names_and_types_by_node(*owner):
+                    if topic not in GRAPH_INTERNALS and len(kinds) == 1:
+                        wanted.setdefault(topic, kinds[0])
+                for topic, kinds in node.get_publisher_names_and_types_by_node(*owner):
+                    if topic not in GRAPH_INTERNALS and len(kinds) == 1 and (topic.endswith('status') or 'inference_ms' in topic):
+                        wanted.setdefault(topic, kinds[0])
+            except Exception:
+                pass  # process may have exited during discovery
+        qos = QoSProfile(depth=5, reliability=ReliabilityPolicy.BEST_EFFORT,
+                         durability=DurabilityPolicy.VOLATILE)
+        samples, metadata = {}, {}
+        subscriptions = []
+        for topic, expected in list(wanted.items())[:20]:
+            kinds = graph.get(topic, [])
+            publishers = node.get_publishers_info_by_topic(topic)
+            info = metadata[topic] = {'expected_type': expected, 'types': kinds,
+                                      'publishers': [p.node_namespace.rstrip('/') + '/' + p.node_name for p in publishers]}
+            if len(kinds) != 1 or (expected and expected != kinds[0]):
+                continue
+            try:
+                sample = samples[topic] = TopicSample()
+                subscriptions.append(node.create_subscription(get_message(kinds[0]), topic,
+                    lambda msg, sample=sample: sample.receive(msg, time.monotonic()), qos))
+            except (ImportError, AttributeError, ValueError, RuntimeError) as exc:
+                info['error'] = str(exc)
+        deadline = time.monotonic() + duration
+        while time.monotonic() < deadline:
+            executor.spin_once(timeout_sec=0.1)
+        now = time.monotonic()
+        clock = samples.get('/clock', TopicSample()).stamp
+        for topic, info in metadata.items():
+            info.update(samples.get(topic, TopicSample()).report(now))
+            if clock is not None and info['stamp_ns'] is not None:
+                info['stamp_age_vs_clock_s'] = round((clock - info['stamp_ns']) / 1e9, 3)
+            info['multiple_publishers'] = len(info['publishers']) > 1
+        return {'domain': domain, 'owners': sorted(owners), 'topics': metadata,
+                'wall_clock_offset_change_s': round((time.time()-wall_start)-(now-monotonic_start), 3)}
+    finally:
+        if executor is not None:
+            executor.shutdown()
+        if node is not None:
+            node.destroy_node()
+        context.try_shutdown()
+
+
+if __name__ == '__main__':
+    import sys
+    request = json.loads(sys.argv[1])
+    print(json.dumps(sample_module(**request), indent=2))

@@ -2,7 +2,10 @@
 
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+import ast
+from email.parser import Parser
 import hashlib
+import importlib.metadata
 import json
 import os
 import re
@@ -10,6 +13,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.parse import quote, unquote, urlsplit
@@ -17,6 +21,17 @@ from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
+
+try:
+    import tomllib
+except ImportError:  # Ubuntu 22.04 / Python 3.10
+    try:
+        import tomli as tomllib
+    except ImportError:
+        try:
+            from pip._vendor import tomli as tomllib
+        except ImportError:
+            tomllib = None
 
 
 ROSDEP_TYPES = ("build", "build_export", "buildtool", "buildtool_export", "exec")
@@ -474,8 +489,434 @@ def dependency_terminal(command, output, env, log):
         raise RuntimeError("Installing the module's missing ROS dependencies failed or was cancelled.")
 
 
-def workspace_build(root, workspace, checkout_source, source, name, log):
-    if not shutil.which("colcon"):
+LAUNCH_SUFFIXES = (".launch.py", "_launch.py", ".launch.xml", "_launch.xml",
+                   ".launch.yaml", "_launch.yaml", ".launch.yml", "_launch.yml")
+
+
+def dependency_requirements(metadata_by_folder, profile):
+    if profile not in ("default", "cpu", "gpu"):
+        raise ValueError("Choose default, cpu or gpu for module Python dependencies.")
+    requirements = []
+    for folder, metadata in metadata_by_folder.items():
+        filename = metadata.get("requirements", "requirements.txt")
+        variant = f"requirements_{profile}"
+        if profile != "default" and variant in metadata:
+            filename = metadata[variant]
+        elif profile != "default":
+            conventional = [name for name in (f"requirements-{profile}.txt", f"requirements_{profile}.txt")
+                            if child_path(folder, name).is_file()]
+            if len(conventional) > 1:
+                raise ValueError(f"Multiple {profile} requirements files in {folder}; declare {variant} explicitly.")
+            if conventional:
+                filename = conventional[0]
+        requirement = child_path(folder, filename)
+        if requirement.is_file() and requirement not in requirements:
+            requirements.append(requirement)
+        elif "requirements" in metadata or variant in metadata:
+            raise ValueError(f"The module's requirements file does not exist: {requirement}")
+    return requirements
+
+
+def project_requirements(folders):
+    """Discover declarative project dependencies without executing setup.py."""
+    result = set()
+    for folder in folders:
+        project = folder / 'pyproject.toml'
+        if project.is_file() and tomllib is not None:
+            with project.open('rb') as stream:
+                data = tomllib.load(stream)
+            for req in data.get('project', {}).get('dependencies', []):
+                result.add(validated_requirement(req))
+        setup = folder / 'setup.py'
+        if setup.is_file() and setup.stat().st_size < 512 * 1024:
+            try:
+                tree = ast.parse(setup.read_bytes())
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Call):
+                        for kw in node.keywords:
+                            if kw.arg == 'install_requires' and isinstance(kw.value, (ast.List, ast.Tuple)):
+                                for value in kw.value.elts:
+                                    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                                        result.add(validated_requirement(value.value))
+            except (OSError, SyntaxError):
+                pass
+    # Standard ament_python boilerplate already uses the venv's setuptools.
+    return sorted(result - {'setuptools'})
+
+
+PYTHON_DEPENDENCY_CHECK = r'''
+import ctypes, importlib, importlib.metadata as md, os, sys
+from packaging.requirements import Requirement
+target, profile, *imports = sys.argv[1:]
+distributions = {d.metadata['Name'].lower().replace('_', '-'): d for d in md.distributions(path=[target])}
+if 'onnxruntime' in distributions and 'onnxruntime-gpu' in distributions:
+    raise RuntimeError('Both ONNX Runtime CPU and GPU distributions are installed in the module target.')
+if profile == 'cpu' and 'onnxruntime-gpu' in distributions:
+    raise RuntimeError('CPU profile selected but the requirements install onnxruntime-gpu.')
+for dist in distributions.values():
+    for spec in dist.requires or ():
+        req = Requirement(spec)
+        if req.marker and not req.marker.evaluate({'extra': ''}):
+            continue
+        try:
+            version = md.version(req.name)
+        except md.PackageNotFoundError:
+            raise RuntimeError(f'{dist.metadata["Name"]} requires missing dependency {req}')
+        if req.specifier and not req.specifier.contains(version, prereleases=True):
+            raise RuntimeError(f'{dist.metadata["Name"]} requires {req}, found {version}')
+if profile == 'gpu':
+    if os.environ.get('CUDA_VISIBLE_DEVICES') in ('', '-1'):
+        raise RuntimeError('GPU profile requested but CUDA_VISIBLE_DEVICES disables CUDA.')
+    cuda = ctypes.CDLL('libcuda.so.1')
+    count = ctypes.c_int()
+    if cuda.cuInit(0) or cuda.cuDeviceGetCount(ctypes.byref(count)) or count.value < 1:
+        raise RuntimeError('GPU profile requested but no usable CUDA device is visible.')
+    if 'torch' in distributions and not importlib.import_module('torch').cuda.is_available():
+        raise RuntimeError('Installed PyTorch cannot access CUDA.')
+    if 'onnxruntime-gpu' in distributions:
+        ort = importlib.import_module('onnxruntime')
+        if 'CUDAExecutionProvider' not in ort.get_available_providers():
+            raise RuntimeError('Installed ONNX Runtime does not expose CUDAExecutionProvider.')
+        from pathlib import Path
+        provider = Path(ort.__file__).parent / 'capi/libonnxruntime_providers_cuda.so'
+        ctypes.CDLL(str(provider))
+for module in imports:
+    importlib.import_module(module)
+print('Isolated module dependency check passed:', profile, sorted(distributions))
+'''
+
+
+def dependency_imports(metadata_by_folder):
+    imports = set()
+    for metadata in metadata_by_folder.values():
+        imports.update(name.strip() for name in metadata.get("python_imports", "").split(",") if name.strip())
+    if any(not re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*", name) for name in imports):
+        raise ValueError("python_imports must contain comma-separated Python import names.")
+    return sorted(imports)
+
+
+def validated_requirement(value):
+    """Accept only a single PEP 508 index requirement, never pip directives or URLs."""
+    try:
+        from packaging.requirements import Requirement
+    except ImportError:
+        from pip._vendor.packaging.requirements import Requirement
+    value = value.strip()
+    requirement = Requirement(value)
+    if requirement.url or '\n' in value or '\r' in value or value.startswith('-'):
+        raise ValueError(f"Unsupported requirement: {value!r}. Enter a package name and optional version constraint.")
+    return str(requirement)
+
+
+def manual_package_locations(binary, source=None):
+    """Find candidate source/install paths without modifying or running a package."""
+    binary = Path(binary).expanduser()
+    roots = []
+    installed = []
+    if source:
+        folder = Path(source).expanduser().resolve()
+        if not folder.is_dir():
+            raise ValueError(f"Source folder does not exist: {folder}")
+        roots.append(folder)
+    package = binary.parent.name if binary.parent.parent.name == 'lib' else ''
+    for candidate in (binary, binary.resolve()):
+        for parent in candidate.parents[:8]:
+            if (parent / 'package.xml').is_file() or (parent / 'pyproject.toml').is_file():
+                roots.append(parent)
+                break
+        if package:
+            for prefix in candidate.parents[:6]:
+                share = prefix / 'share' / package
+                if (share / 'package.xml').is_file():
+                    installed.append(share)
+                    # Only this package's installed Python sources and metadata.
+                    for site in sorted((prefix / 'lib').glob('python*/site-packages')) + sorted((prefix / 'lib').glob('python*/dist-packages')):
+                        normalized = package.replace('-', '_').lower()
+                        for child in site.iterdir():
+                            name = child.name.lower().replace('-', '_')
+                            if name == normalized or name == normalized + '.py' or (name.startswith(normalized + '_') and name.endswith(('.dist_info', '.egg_info'))):
+                                installed.append(child)
+                    break
+            for parent in candidate.parents:
+                if parent.name == 'install':
+                    src = parent.parent / 'src'
+                    if src.is_dir():
+                        for index, (directory, dirs, files) in enumerate(os.walk(src)):
+                            if index >= 500:
+                                break
+                            dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d not in ('build', 'install', 'log', 'venv'))
+                            if 'package.xml' in files:
+                                try:
+                                    if ET.parse(Path(directory) / 'package.xml').findtext('name') == package:
+                                        roots.append(Path(directory))
+                                except (OSError, ET.ParseError):
+                                    pass
+                                dirs[:] = []
+                    break
+    if (not roots and not installed and binary.parent.is_dir()
+            and binary.parent.resolve() not in (Path('/usr/bin'), Path('/usr/local/bin'), Path('/bin'))):
+        roots.append(binary.parent)
+    return list(dict.fromkeys(roots)), list(dict.fromkeys(installed))
+
+
+def scan_manual_dependencies(binary, source=None):
+    """Read only static metadata and AST; import names are never install candidates."""
+    roots, installed = manual_package_locations(binary, source)
+    candidates, hints, warnings, models = {}, set(), [], set()
+    base_requirements, fingerprints = set(), {}
+
+    def add(value, origin, *, base=False):
+        try:
+            requirement = validated_requirement(value)
+        except ValueError:
+            warnings.append(f"Not selectable: {value!r} ({origin})")
+            return
+        candidates.setdefault(requirement, []).append(str(origin))
+        if base:
+            try:
+                from packaging.requirements import Requirement
+            except ImportError:
+                from pip._vendor.packaging.requirements import Requirement
+            marker = Requirement(requirement).marker
+            if marker is None or ('extra' not in str(marker) and marker.evaluate({'extra': ''})):
+                base_requirements.add(requirement)
+
+    def remember(path):
+        try:
+            fingerprints[str(path.resolve())] = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            pass
+
+    def read_python(path):
+        try:
+            if path.stat().st_size > 512 * 1024:
+                return
+            remember(path)
+            tree = ast.parse(path.read_bytes(), filename=str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    hints.update(alias.name.split('.')[0] for alias in node.names)
+                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                    hints.add(node.module.split('.')[0])
+        except (OSError, SyntaxError, ValueError):
+            pass
+
+    seen = set()
+    inspected = 0
+    for root in [*roots, *installed]:
+        if root.is_file():
+            if root.suffix == '.py':
+                read_python(root)
+            continue
+        for directory, dirs, files in os.walk(root, followlinks=False):
+            dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d not in ('build', 'install', 'log', 'venv', '__pycache__', 'node_modules', 'ManualRuntime'))
+            folder = Path(directory)
+            for name in sorted(files):
+                path = folder / name
+                if path.is_symlink() or path in seen:
+                    continue
+                seen.add(path)
+                inspected += 1
+                if inspected > 2500:
+                    warnings.append('Discovery stopped at the 2500-file scan limit.')
+                    break
+                if name.endswith(('.onnx', '.pt', '.pth', '.engine', '.tflite')):
+                    models.add(str(path))
+                if name.endswith('.py') and not name.startswith('test_'):
+                    read_python(path)
+                try:
+                    if path.stat().st_size > 256 * 1024:
+                        continue
+                    if re.fullmatch(r'requirements(?:[-_][\w.-]+)?\.txt', name):
+                        remember(path)
+                        for line in path.read_text(encoding='utf-8').splitlines():
+                            line = re.split(r'\s+#', line, maxsplit=1)[0].strip()
+                            if line and not line.startswith('#'):
+                                add(line, path, base=name == 'requirements.txt' and folder == root)
+                    elif name == 'pyproject.toml':
+                        remember(path)
+                        if tomllib is None:
+                            warnings.append(f'TOML parser unavailable: {path}')
+                        else:
+                            with path.open('rb') as stream:
+                                data = tomllib.load(stream)
+                            for req in data.get('project', {}).get('dependencies', []):
+                                if isinstance(req, str):
+                                    add(req, path, base=folder == root)
+                            for extra, reqs in data.get('project', {}).get('optional-dependencies', {}).items():
+                                for req in reqs:
+                                    if isinstance(req, str):
+                                        add(req, f'{path} (optional: {extra})')
+                    elif name in ('METADATA', 'PKG-INFO') and folder.name.endswith(('.dist-info', '.egg-info')):
+                        remember(path)
+                        for req in Parser().parsestr(path.read_text(encoding='utf-8')).get_all('Requires-Dist', []):
+                            add(req, path, base=True)
+                except (OSError, UnicodeError, ValueError, TypeError, AttributeError) as error:
+                    warnings.append(f'Could not read {path}: {error}')
+            if inspected > 2500:
+                break
+        if inspected > 2500:
+            break
+    read_python(Path(binary))  # also inspect Python console entrypoint scripts without .py suffix
+    return {'sources': [str(p) for p in roots], 'installed': [str(p) for p in installed],
+            'requirements': candidates, 'imports': sorted(hints - set(sys.stdlib_module_names)),
+            'base_requirements': sorted(base_requirements), 'warnings': warnings[:100], 'models': sorted(models),
+            'fingerprint': hashlib.sha256(json.dumps(fingerprints, sort_keys=True).encode()).hexdigest()}
+
+
+def manual_runtime_signature(binary, base_setup, source, scan):
+    def stamp(value):
+        if not value:
+            return None
+        path = Path(value)
+        info = path.stat()
+        return [str(path.resolve()), info.st_size, info.st_mtime_ns]
+    return hashlib.sha256(json.dumps([stamp(binary), stamp(base_setup), source or '', scan['fingerprint']],
+                                     sort_keys=True).encode()).hexdigest()
+
+
+def manual_runtime_current(runtime, binary, base_setup, source, scan):
+    if not runtime or runtime.get('kind') != 'venv' or runtime.get('binary') != binary or runtime.get('base_setup', '') != base_setup or runtime.get('source', '') != source:
+        return False
+    if not all(runtime.get(key) and Path(runtime[key]).is_file() for key in ('setup', 'receipt', 'venv_python')):
+        return False
+    if (not runtime.get('venv') or not (Path(runtime['venv']) / 'pyvenv.cfg').is_file()
+            or not runtime.get('private_python') or not Path(runtime['private_python']).is_dir()):
+        return False
+    return runtime.get('signature') == manual_runtime_signature(binary, base_setup, source, scan)
+
+
+TORCH_PATH_SUFFIX = ('source ' + shlex.quote(str(Path(__file__).resolve().parent.parent / 'RViz/module-entry.sh'))
+                     + '; asurt_append_bundled_torch; ')
+
+
+def prepare_manual_runtime(root, workspace, binary, base_setup, source, requirements, profile, log_path, *, hints=(), signature=None):
+    """Create a new private runtime; never edit the external checkout or install tree."""
+    binary = Path(binary).expanduser()
+    if not binary.is_absolute() or not binary.is_file() or not os.access(binary, os.X_OK):
+        raise ValueError('Choose an existing executable before preparing its dependencies.')
+    if base_setup and (not Path(base_setup).is_absolute() or not Path(base_setup).is_file()):
+        raise ValueError('Choose an existing ROS setup script.')
+    if source and (not Path(source).is_absolute() or not Path(source).is_dir()):
+        raise ValueError('Choose an existing absolute source folder.')
+    if profile not in ('default', 'cpu', 'gpu'):
+        raise ValueError('Choose default, cpu or gpu for module Python dependencies.')
+    requirements = sorted(set(validated_requirement(req) for req in requirements))
+    hints = sorted(set(name for name in hints if re.fullmatch(r'[A-Za-z_]\w*', name)))
+    parent = workspace / 'Modules' / 'ManualRuntime'
+    parent.mkdir(parents=True, exist_ok=True)
+    build = Path(tempfile.mkdtemp(prefix='runtime-', dir=parent))
+    venv = build / 'venv'
+    python = venv / 'bin/python3'
+    env = dict(os.environ, PYTHONNOUSERSITE='1', ASURT_ROOT=str(root), ASURT_WORKSPACE=str(workspace))
+    # Creating and populating the environment must not source the module's setup,
+    # reuse caller pip configuration, or write to global/user site-packages.
+    for key in list(env):
+        if key.startswith('PIP_') or key in ('PYTHONHOME', 'PYTHONPATH', 'VIRTUAL_ENV'):
+            env.pop(key, None)
+    env['PIP_CONFIG_FILE'] = os.devnull
+    with log_path.open('w', encoding='utf-8') as log:
+        run_command(['/usr/bin/python3', '-I', '-m', 'venv', '--system-site-packages', str(venv)], log, env=env, capture=False)
+        target = Path(run_command([str(python), '-I', '-c', 'import sysconfig; print(sysconfig.get_path("purelib"))'], log, env=env))
+        if not target.is_absolute() or not target.resolve().is_relative_to(venv.resolve()) or not target.is_dir():
+            raise RuntimeError('Virtual environment did not provide a private Python site-packages directory.')
+        if requirements:
+            constraints = build / 'asurt-python-constraints.txt'
+            constraints.write_text('numpy<2\n', encoding='utf-8')
+            run_command([str(python), '-I', '-m', 'pip', '--isolated', '--require-virtualenv', 'install', '--no-user',
+                         '--only-binary=:all:', '--ignore-installed', '-c', str(constraints), *requirements], log, env=env, capture=False)
+    setup = build / 'asurt_setup.bash'
+    lines = [f'source {shlex.quote(base_setup)} || return $?\n'] if base_setup else []
+    lines.extend([f'export PYTHONPATH={shlex.quote(str(target))}${{PYTHONPATH:+:$PYTHONPATH}}\n',
+                  f'export ASURT_MODULE_PRIVATE_SITE={shlex.quote(str(target))}\n',
+                  f'export ASURT_MODULE_VENV_PYTHON={shlex.quote(str(python))}\n',
+                  f'export VIRTUAL_ENV={shlex.quote(str(venv))}\n',
+                  f'export PATH={shlex.quote(str(venv / "bin"))}:$PATH\n',
+                  'export PYTHONNOUSERSITE=1\n'])
+    if profile == 'cpu':
+        lines.append('export CUDA_VISIBLE_DEVICES=-1\n')
+    if profile != 'default':
+        lines.append(f'export ASURT_MODULE_DEVICE={profile}\n')
+    if profile == 'gpu':
+        lines.append(f'for _asurt_cuda_lib in {shlex.quote(str(target))}/nvidia/*/lib; do [[ ! -d "$_asurt_cuda_lib" ]] || export LD_LIBRARY_PATH="$_asurt_cuda_lib${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}"; done\n')
+    setup.write_text(''.join(lines), encoding='utf-8')
+    launcher = root / 'bin/asurt'
+    prefix = ['bash', str(launcher), 'exec'] if launcher.is_file() else []
+    prefix += ['bash', '-c', 'set -e; source "$1"; shift; ' + TORCH_PATH_SUFFIX + 'exec "$@"', 'asurt-manual-runtime', str(setup)]
+    # Dependency checks need the actual ROS underlay on native development
+    # installs too; only venv creation and pip run with PYTHONPATH removed.
+    runtime_env = dict(env)
+    if os.environ.get('PYTHONPATH'):
+        runtime_env['PYTHONPATH'] = os.environ['PYTHONPATH']
+    with log_path.open('a', encoding='utf-8') as log:
+        run_command([*prefix, str(python), '-c', PYTHON_DEPENDENCY_CHECK, str(target), profile],
+                    log, env=runtime_env, capture=False)
+        # Top-level import names are only hints; never execute their code or map
+        # an import name automatically onto an identically named PyPI project.
+        run_command([*prefix, str(python), '-c',
+                     'import sys,importlib.util; print("Static import hints (not installed automatically):"); '
+                     '[(print(n, "discoverable" if importlib.util.find_spec(n) else "not found")) for n in sys.argv[1:]]',
+                     *hints], log, env=runtime_env, capture=False)
+    receipt = {'kind': 'venv', 'venv': str(venv), 'venv_python': str(python), 'signature': signature,
+               'binary': str(binary), 'base_setup': base_setup, 'setup': str(setup), 'source': source or '',
+               'build': str(build), 'private_python': str(target), 'dependency_profile': profile,
+               'requirements': requirements, 'static_imports': hints, 'log': str(log_path),
+               'installed_versions': installed_python_versions(target),
+               'receipt': str(build / 'asurt-build.json')}
+    Path(receipt['receipt']).write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
+    return receipt
+
+
+def installed_python_versions(target):
+    return dict(sorted((dist.metadata['Name'], dist.version)
+                       for dist in importlib.metadata.distributions(path=[str(target)]) if dist.metadata['Name']))
+
+
+def version_history(previous, history=None):
+    """Retain bounded, non-recursive snapshots; never delete build artifacts."""
+    history = list(previous.get('previous_versions', []) if history is None else history)
+    snapshot = {key: value for key, value in previous.items() if key != 'previous_versions'}
+    if snapshot:
+        history.insert(0, snapshot)
+    return [{key: value for key, value in entry.items() if key != 'previous_versions'} for entry in history[:5]]
+
+
+def installed_entrypoints(install, packages):
+    candidates = {}
+    for package, directory in packages.items():
+        for binary in sorted((install / package / "lib" / package).glob("*")):
+            if binary.is_file() and os.access(binary, os.X_OK):
+                candidates[f"{package}/{binary.name}"] = (binary, directory)
+        launch_dir = install / package / "share" / package / "launch"
+        for launch in sorted(launch_dir.rglob("*")):
+            if launch.is_file() and launch.name.endswith(LAUNCH_SUFFIXES):
+                candidates[f"{package}/launch/{launch.relative_to(launch_dir).as_posix()}"] = (launch, directory)
+    return candidates
+
+
+def preferred_entrypoint(candidates, metadata_by_folder):
+    preferred = set()
+    for folder, metadata in metadata_by_folder.items():
+        for field, launch in (("preferred_executable", False), ("preferred_launch", True)):
+            value = metadata.get(field)
+            if not value:
+                continue
+            matches = [key for key, (binary, source) in candidates.items()
+                       if ("/launch/" in key) == launch and
+                       (key == value or binary.name == value)]
+            local = [key for key in matches if candidates[key][1] == folder]
+            matches = local or matches
+            if len(matches) != 1:
+                raise ValueError(f"{field}={value!r} does not identify exactly one installed entrypoint.")
+            preferred.add(matches[0])
+    if len(preferred) > 1:
+        raise ValueError("Conflicting preferred entrypoints in module metadata. Declare only one.")
+    return next(iter(preferred), None)
+
+
+def workspace_build(root, workspace, checkout_source, source, name, log, *, dependency_profile="default"):
+    colcon = shutil.which("colcon")
+    if not colcon:
         raise RuntimeError("Install the ROS build tools with sudo apt install python3-colcon-common-extensions build-essential.")
     build = Path(tempfile.mkdtemp(prefix="build-", dir=checkout_source.parent))
     install = build / "install"
@@ -490,25 +931,45 @@ def workspace_build(root, workspace, checkout_source, source, name, log):
     folders = dict.fromkeys([checkout_root, source, *packages.values()])
     metadata_by_folder = {folder: module_metadata(folder) for folder in folders}
     steps = prepare_steps(metadata_by_folder)
-    python_packages = build / "python"
+    venv = build / 'venv'
+    python = venv / 'bin/python3'
+    for key in list(env):
+        if key.startswith('PIP_') or key in ('PYTHONHOME', 'PYTHONPATH', 'VIRTUAL_ENV'):
+            env.pop(key, None)
+    env['PIP_CONFIG_FILE'] = os.devnull
+    run_command(['/usr/bin/python3', '-I', '-m', 'venv', '--system-site-packages', str(venv)],
+                log, env=env, capture=False)
+    python_packages = Path(run_command([str(python), '-I', '-c', 'import sysconfig; print(sysconfig.get_path("purelib"))'], log, env=env))
+    if not python_packages.is_absolute() or not python_packages.resolve().is_relative_to(venv.resolve()) or not python_packages.is_dir():
+        raise RuntimeError('Virtual environment did not provide a private Python site-packages directory.')
+    env["PYTHONNOUSERSITE"] = "1"
+    env['VIRTUAL_ENV'] = str(venv)
+    env['PATH'] = str(venv / 'bin') + os.pathsep + env.get('PATH', os.defpath)
+    env['ASURT_MODULE_PRIVATE_SITE'] = str(python_packages)
+    env['ASURT_MODULE_VENV_PYTHON'] = str(python)
+    if dependency_profile != "default":
+        env["ASURT_MODULE_DEVICE"] = dependency_profile
+    # Prepare scripts that invoke pip must also inherit the isolated target.
     env["PIP_TARGET"] = str(python_packages)
+    env.pop("PIP_USER", None)
+    env.pop("PIP_PREFIX", None)
+    if dependency_profile == "cpu":
+        env["CUDA_VISIBLE_DEVICES"] = "-1"
     # The launcher resets PYTHONPATH before it sources the ROS underlay.
-    prefix += ["bash", "-c", 'export PYTHONPATH="$1${PYTHONPATH:+:$PYTHONPATH}"; shift; exec "$@"',
+    prefix += ["bash", "-c", 'export ASURT_MODULE_PRIVATE_SITE="$1"; export PYTHONPATH="$1${PYTHONPATH:+:$PYTHONPATH}"; shift; ' + TORCH_PATH_SUFFIX + 'exec "$@"',
                "asurt-module-build", str(python_packages)]
-    requirements = []
-    for folder, metadata in metadata_by_folder.items():
-        filename = metadata.get("requirements", "requirements.txt")
-        requirement = child_path(folder, filename)
-        if requirement.is_file() and requirement not in requirements:
-            requirements.append(requirement)
-        elif "requirements" in metadata and not requirement.is_file():
-            raise ValueError(f"The module's requirements file does not exist: {requirement}")
+    requirements = dependency_requirements(metadata_by_folder, dependency_profile)
+    declared = project_requirements(folders)
+    imports = dependency_imports(metadata_by_folder)
     repositories = repository_packages(prefix, metadata_by_folder, build, env, log)
     source_dependencies = ros_source_dependencies(prefix, packages, build, env, log, repositories=repositories)
     install_ros_dependencies(prefix, [source, *source_dependencies.values()], build, env, log)
-    if requirements:
+    if requirements or declared:
         args = [arg for requirement in requirements for arg in ("-r", str(requirement))]
-        run_command([*prefix, "/usr/bin/python3", "-m", "pip", "install", "--upgrade", *args],
+        constraints = build / "asurt-python-constraints.txt"
+        constraints.write_text("numpy<2\n", encoding="utf-8")
+        run_command([str(python), "-I", "-m", "pip", "--isolated", "--require-virtualenv", "install", "--no-user", "--ignore-installed",
+                     "-c", str(constraints), *args, *declared],
                     log, env=env, cwd=source, capture=False)
     build_source = source
     overlay_paths = {}
@@ -531,34 +992,72 @@ def workspace_build(root, workspace, checkout_source, source, name, log):
                 if variable == "LD_LIBRARY_PATH":
                     overlay_paths[variable] = existing
 
-    run_command([*prefix, "colcon", "--log-base", str(build / "log"), "build",
+    run_command([*prefix, str(python), colcon, "--log-base", str(build / "log"), "build",
                  "--base-paths", str(build_source), *map(str, source_dependencies.values()),
                  "--packages-select", *packages, *source_dependencies,
                  "--build-base", str(build / "build"), "--install-base", str(install),
                  "--event-handlers", "console_direct+", "--cmake-args", "-DBUILD_TESTING=OFF"],
                 log, env=env, capture=False)
-    executables = {}
-    for package, directory in packages.items():
-        for binary in sorted((install / package / "lib" / package).glob("*")):
-            if binary.is_file() and os.access(binary, os.X_OK):
-                executables[f"{package}/{binary.name}"] = (binary, directory)
+    executables = installed_entrypoints(install, packages)
     if not executables or not (install / "local_setup.bash").is_file():
-        raise ValueError("The build did not install a ROS executable under lib/<package>.")
+        raise ValueError("The build did not install a ROS executable or supported launch file.")
     setup = install / "local_setup.bash"
     if python_packages.is_dir():
         overlay_paths["PYTHONPATH"] = [str(python_packages)]
-    if overlay_paths:
+        # NVIDIA pip wheels keep their shared libraries under nvidia/*/lib.
+        # Prepend only this module's CUDA libraries; do not modify the host.
+        if dependency_profile != "cpu":
+            cuda_libs = [str(path) for path in sorted(python_packages.glob("nvidia/*/lib")) if path.is_dir()]
+            if cuda_libs:
+                overlay_paths["LD_LIBRARY_PATH"] = cuda_libs + overlay_paths.get("LD_LIBRARY_PATH", [])
+    if overlay_paths or dependency_profile != "default":
         overlay = build / "asurt_setup.bash"
         lines = [f"source {shlex.quote(str(setup))}\n"]
         for variable, directories in overlay_paths.items():
             value = shlex.quote(os.pathsep.join(directories))
             lines.append(f"export {variable}={value}${{{variable}:+:${variable}}}\n")
+        lines.append("export PYTHONNOUSERSITE=1\n")
+        lines.extend([f'export ASURT_MODULE_VENV_PYTHON={shlex.quote(str(python))}\n',
+                      f'export VIRTUAL_ENV={shlex.quote(str(venv))}\n',
+                      f'export PATH={shlex.quote(str(venv / "bin"))}:$PATH\n'])
+        if dependency_profile == "cpu":
+            lines.append("export CUDA_VISIBLE_DEVICES=-1\n")
+        if dependency_profile != "default":
+            lines.append(f"export ASURT_MODULE_DEVICE={dependency_profile}\n")
+        if python_packages.is_dir():
+            lines.append(f"export ASURT_MODULE_PRIVATE_SITE={shlex.quote(str(python_packages))}\n")
         overlay.write_text("".join(lines), encoding="utf-8")
         setup = overlay
+    if python_packages.is_dir() or requirements or imports or dependency_profile == "gpu":
+        # Check after prepare and colcon have completed, using the same setup
+        # file as the launched module (including native dependency overlays).
+        run_command([*prefix, "bash", "-c", 'set -e; source "$1"; shift; ' + TORCH_PATH_SUFFIX + 'exec "$@"', "asurt-module-check",
+                     str(setup), str(python), "-c", PYTHON_DEPENDENCY_CHECK,
+                     str(python_packages), dependency_profile, *imports], log, env=env, cwd=source, capture=False)
+    preferred = preferred_entrypoint(executables, metadata_by_folder)
+    receipt = {"kind": "venv", "venv": str(venv), "venv_python": str(python), "private_python": str(python_packages),
+               "build": str(build), "setup": str(setup), "source": str(checkout_source),
+               "dependency_profile": dependency_profile, "preferred_entrypoint": preferred,
+               "requirements": [str(path) for path in requirements], "project_requirements": declared, "python_imports": imports,
+               "installed_versions": installed_python_versions(python_packages),
+               "entrypoints": {key: str(binary) for key, (binary, _) in executables.items()},
+               "launch_sim_time": [key for key, (_, folder) in executables.items() if "/launch/" in key
+                                   and any(metadata_by_folder[location].get("launch_sim_time", "").lower() == "true"
+                                           for location in (folder, checkout_root, source))]}
+    (build / "asurt-build.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     return setup, executables
 
 
-def import_module(root, workspace, value, log_path, previous=None, *, rebuild=False):
+def build_runtime(setup, log_path):
+    setup = Path(setup)
+    build = setup.parent.parent if setup.name == "local_setup.bash" else setup.parent
+    receipt = build / "asurt-build.json"
+    if not receipt.is_file():
+        return {}
+    return dict(json.loads(receipt.read_text(encoding="utf-8")), log=str(log_path), receipt=str(receipt))
+
+
+def import_module(root, workspace, value, log_path, previous=None, *, rebuild=False, dependency_profile=None):
     link = github_link(value)
     parent = workspace / "Modules" / "GitHub" / link.name
     parent.mkdir(parents=True, exist_ok=True)
@@ -570,9 +1069,11 @@ def import_module(root, workspace, value, log_path, previous=None, *, rebuild=Fa
         else:
             source = Path(tempfile.mkdtemp(prefix="checkout-", dir=parent)) / "source"
             selected, commit, changes = checkout(link, source, log, previous)
-        setup, executables = workspace_build(root, workspace, source, selected, link.name, log)
+        profile = dependency_profile or (previous or {}).get("runtime", {}).get("dependency_profile", "default")
+        options = {} if profile == "default" else {"dependency_profile": profile}
+        setup, executables = workspace_build(root, workspace, source, selected, link.name, log, **options)
     return {
-        "setup": setup, "executables": executables, "changes": changes,
+        "setup": setup, "executables": executables, "changes": changes, "runtime": build_runtime(setup, log_path),
         "github": {"link": link.page, "source": str(source), "commit": commit,
                    "subpath": str(selected.relative_to(source.resolve()))},
     }
@@ -619,7 +1120,7 @@ def extract_zip(archive, parent):
         return source
 
 
-def import_zip(root, workspace, archive, log_path, *, previous=None):
+def import_zip(root, workspace, archive, log_path, *, previous=None, dependency_profile=None):
     with log_path.open("w", encoding="utf-8") as log:
         if previous:
             source = Path(previous["source"])
@@ -635,9 +1136,11 @@ def import_zip(root, workspace, archive, log_path, *, previous=None):
             log.write(f"Extracting {archive}\n")
             log.flush()
             source = extract_zip(archive, parent)
-        setup, executables = workspace_build(root, workspace, source, source.resolve(), filename, log)
+        profile = dependency_profile or (previous or {}).get("runtime", {}).get("dependency_profile", "default")
+        options = {} if profile == "default" else {"dependency_profile": profile}
+        setup, executables = workspace_build(root, workspace, source, source.resolve(), filename, log, **options)
     return {
-        "setup": setup, "executables": executables, "changes": "",
+        "setup": setup, "executables": executables, "changes": "", "runtime": build_runtime(setup, log_path),
         "zip": {"filename": filename, "source": str(source)},
     }
 
@@ -647,7 +1150,10 @@ def module_metadata(directory):
     if config.is_file():
         values = json.loads(config.read_text(encoding="utf-8"))
         if isinstance(values, dict):
-            return {key: value for key, value in values.items() if isinstance(value, str)}
+            result = {key: value for key, value in values.items() if isinstance(value, str)}
+            if type(values.get("launch_sim_time")) is bool:
+                result["launch_sim_time"] = str(values["launch_sim_time"]).lower()
+            return result
     return {}
 
 

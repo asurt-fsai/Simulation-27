@@ -721,6 +721,77 @@ def prepare_inference(root, stack):
     return None
 
 
+def provision_torch(root, stack, profile):
+    """Install a release-owned, reusable PyTorch site without touching ROS or user pip."""
+    requirements = stack / 'bin/torch-runtime.json'
+    spec = read_json(str(requirements))[profile]
+    key = digest(requirements)
+    target = root / 'torch-runtime' / key / profile
+    probe = '''import pathlib, sys
+import numpy as np
+import torch
+site, profile, version = sys.argv[1:]
+assert pathlib.Path(torch.__file__).resolve().is_relative_to(pathlib.Path(site).resolve())
+assert torch.__version__.split('+')[0] == version
+if profile == 'gpu':
+    assert torch.cuda.is_available() and torch.version.cuda == '12.8'
+else:
+    assert torch.version.cuda is None
+device = 'cuda' if profile == 'gpu' else 'cpu'
+model = torch.nn.LSTM(4, 8, batch_first=True).to(device).eval()
+with torch.no_grad():
+    result, _ = model(torch.zeros(1, 10, 4, device=device))
+assert np.isfinite(result.cpu().numpy()).all()
+print('Bundled PyTorch', torch.__version__, device, 'verified.')
+'''
+
+    def verify(site):
+        env = dict(os.environ, PYTHONNOUSERSITE='1', PYTHONPATH=str(site))
+        env.pop('PYTHONHOME', None)
+        env.pop('LD_LIBRARY_PATH', None)
+        if profile == 'gpu' and Path('/usr/lib/wsl/lib').is_dir():
+            env['LD_LIBRARY_PATH'] = '/usr/lib/wsl/lib'
+        if profile == 'cpu':
+            env['CUDA_VISIBLE_DEVICES'] = '-1'
+        subprocess.run([sys.executable, '-c', probe, str(site), profile, spec['version']],
+                       check=True, env=env, timeout=120)
+
+    if (target / '.verified').is_file():
+        try:
+            verify(target)
+            return target
+        except (OSError, subprocess.SubprocessError):
+            print(f'Rebuilding the cached PyTorch {profile} runtime.', flush=True)
+            (target / '.verified').unlink(missing_ok=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    wheels = root / 'cache/torch-wheels'
+    wheels.mkdir(parents=True, exist_ok=True)
+    pip = [sys.executable, '-m', 'pip', '--isolated', '--disable-pip-version-check',
+           '--cache-dir', str(wheels)]
+    print(f'Preparing the ASURT PyTorch {profile} runtime (cached across module builds)…', flush=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as temporary:
+        stage = Path(temporary) / 'site'
+        subprocess.run([*pip, 'install', '--only-binary=:all:', '--index-url', spec['index'],
+                        '--timeout', '120', '--retries', '5', '--target', str(stage),
+                        f"torch=={spec['version']}+{spec['flavor']}"], check=True)
+        verify(stage)
+        (stage / '.verified').write_text(key + '\n')
+        replace_directory(stage, target)
+    return target
+
+
+def prepare_torch(root, stack, cuda_root):
+    if not (stack / 'bin/torch-runtime.json').is_file():
+        return
+    provision_torch(root, stack, 'cpu')
+    if cuda_root:
+        try:
+            provision_torch(root, stack, 'gpu')
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f'Optional PyTorch GPU runtime unavailable; CPU remains available: {error}',
+                  file=sys.stderr, flush=True)
+
+
 def sensor_trace_config(data):
     header = re.search(rb"(?m)^\[/Script/Engine\.CollisionProfile\][ \t]*(\r?\n)", data)
     if header is None:
@@ -1514,6 +1585,8 @@ def main():
         if args.platform == "windows" and not args.fixture:
             ensure_windows_directx(stack)
         cuda_root = None if args.fixture else prepare_inference(root, stack)
+        if not args.fixture:
+            prepare_torch(root, stack, cuda_root)
         installation = make_root(args, root, manifest, runtime, stack, cuda_root, wsl_runtime)
         enable_dynamic_prop_sensor_trace(runtime / "WindowsNoEditor" if args.platform == "windows" else runtime)
         if wsl_runtime:

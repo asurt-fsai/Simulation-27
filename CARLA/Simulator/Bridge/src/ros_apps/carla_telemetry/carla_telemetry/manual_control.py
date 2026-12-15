@@ -875,6 +875,43 @@ class KeyboardControl(object):
 # ==============================================================================
 
 
+def run_metric_lines(status):
+    """Format one validated observer snapshot; unknown is not zero."""
+    def lap_time(value):
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            return '--'
+        millis = round(value * 1000)
+        minutes, millis = divmod(millis, 60000)
+        seconds, millis = divmod(millis, 1000)
+        return f'{minutes}:{seconds:02d}.{millis:03d}'
+
+    def count(value):
+        return str(value) if type(value) is int and value >= 0 else '--'
+
+    def quantity(value, scale, unit):
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            return '--'
+        return f'{value * scale:.1f} {unit}'
+
+    lap = status if status.get('available') else {}
+    run = status if status.get('run_available') else {}
+    partial = ' *' if run and not run.get('motion_complete') else ''
+    collisions = status.get('total_collision_events') if status.get('collision_events_available') else None
+    cones = status.get('distinct_cones_hit') if status.get('cone_hits_available') else None
+    return [
+        'Laps: ' + count(lap.get('lap_count')),
+        'Current: ' + lap_time(lap.get('current_lap_time_s')),
+        'Last: ' + lap_time(lap.get('last_lap_time_s')),
+        'Best: ' + lap_time(lap.get('best_lap_time_s')),
+        'Cones hit: ' + count(cones),
+        'Collisions: ' + count(collisions),
+        'Run: ' + lap_time(run.get('run_elapsed_s')),
+        'Distance: ' + quantity(run.get('distance_m'), 1., 'm') + partial,
+        'Max: ' + quantity(run.get('max_speed_mps'), 3.6, 'km/h') + partial,
+        'Avg: ' + quantity(run.get('avg_speed_mps'), 3.6, 'km/h') + partial,
+    ] + (['* Partial motion data'] if partial else [])
+
+
 class HUD(object):
     def __init__(self, width, height):
         self.dim = (width, height)
@@ -905,7 +942,10 @@ class HUD(object):
         self._temperature_line = ''
         session_log = os.environ.get('ASURT_SESSION_LOG')
         self._lap_status = Path(session_log) / 'lap-status.json' if session_log else None
-        self._lap_line = 'Laps:    --'
+        cone_state = os.environ.get('ASURT_CONE_STATE')
+        self._cone_state = Path(cone_state) if cone_state else None
+        self._run_reset = Path(session_log) / 'run-reset.json' if session_log else None
+        self._run_metric_lines = run_metric_lines({})
         self._vehicles = []
 
         self._show_ackermann_info = False
@@ -952,11 +992,30 @@ class HUD(object):
             if self._lap_status is not None:
                 try:
                     lap = json.loads(self._lap_status.read_text())
-                    self._lap_line = ('Laps:    %d' % lap['lap_count'] if lap['available'] and
-                                      lap['hero_id'] == world.player.id and
-                                      time.monotonic() - lap['updated_monotonic'] <= 3 else 'Laps:    --')
-                except (OSError, ValueError, KeyError, TypeError):
-                    self._lap_line = 'Laps:    --'
+                    if (lap['hero_id'] != world.player.id or
+                            not 0 <= time.monotonic() - lap['updated_monotonic'] <= 3):
+                        lap = {}
+                    if self._cone_state is not None:
+                        try:
+                            course = json.loads(self._cone_state.read_text())
+                        except FileNotFoundError:
+                            course = {}
+                        gate = course.get('lap_gate') if course.get('map_ready') else None
+                        if (lap.get('gate_id') != (gate or {}).get('id') or
+                                ('track_generation' in lap and
+                                 lap['track_generation'] != course.get('created_at'))):
+                            lap = {}
+                    if self._run_reset is not None:
+                        try:
+                            token = json.loads(self._run_reset.read_text()).get('id')
+                            token = token if isinstance(token, str) and token.strip() else None
+                        except FileNotFoundError:
+                            token = None
+                        if lap.get('reset_id') != token:
+                            lap = {}
+                    self._run_metric_lines = run_metric_lines(lap)
+                except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                    self._run_metric_lines = run_metric_lines({})
             self._vehicles = world.world.get_actors().filter('vehicle.*')
         compass = world.imu_sensor.compass
         heading = 'N' if compass > 270.5 or compass < 89.5 else ''
@@ -984,7 +1043,6 @@ class HUD(object):
             'Location:% 20s' % ('(% 5.1f, % 5.1f)' % (t.location.x, t.location.y)),
             'GNSS:% 24s' % ('(% 2.6f, % 3.6f)' % (world.gnss_sensor.lat, world.gnss_sensor.lon)),
             'Height:  % 18.0f m' % t.location.z,
-            self._lap_line,
             '']
         if isinstance(c, carla.VehicleControl):
             throttle, steer, brake, gear = self._applied_control or (c.throttle, c.steer, c.brake, c.gear)
@@ -1082,6 +1140,18 @@ class HUD(object):
                     surface = self._font_mono.render(item, True, (255, 255, 255))
                     display.blit(surface, (8, v_offset))
                 v_offset += 18
+            # Separate compact panel keeps run metrics visible at the default
+            # 800x450 resolution without pushing the existing controls off HUD.
+            if self._lap_status is not None:
+                lines = [self._font_mono.render(line, True, (255, 255, 255))
+                         for line in self._run_metric_lines]
+                width = max(line.get_width() for line in lines) + 16
+                panel = pygame.Surface((width, len(lines) * 18 + 8))
+                panel.set_alpha(130)
+                left = max(0, self.dim[0] - width)
+                display.blit(panel, (left, 0))
+                for i, line in enumerate(lines):
+                    display.blit(line, (left + 8, 4 + 18 * i))
         self._notifications.render(display)
         self.help.render(display)
 
