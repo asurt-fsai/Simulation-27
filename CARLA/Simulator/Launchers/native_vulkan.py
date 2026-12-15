@@ -16,9 +16,37 @@ RENDERER_OVERRIDES = ("VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_LOADER_DRIVERS_
                       "VK_LOADER_DRIVERS_DISABLE", "DRI_PRIME", "__NV_PRIME_RENDER_OFFLOAD",
                       "__VK_LAYER_NV_optimus")
 DISCRETE_GPU = 2  # VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
+CPU_DEVICE = 4
+SOFTWARE_ICD = "lvp_icd.x86_64.json"
+
+
+def arm64_software_environment(environment):
+    """Use the verified QEMU/LLVM combination only for the translated server."""
+    manifest = next((directory / SOFTWARE_ICD for directory in DRIVER_DIRS
+                     if (directory / SOFTWARE_ICD).is_file()), None)
+    if manifest is None:
+        raise RuntimeError("ARM64 compatibility requires the AMD64 Mesa Lavapipe ICD. "
+                           "Install mesa-vulkan-drivers in the ASURT Ubuntu 22.04 container.")
+    selected = {key: value for key, value in environment.items() if key not in RENDERER_OVERRIDES}
+    selected.update(QEMU_CPU="Nehalem", VK_ICD_FILENAMES=str(manifest))
+    try:
+        probe = subprocess.run([sys.executable, __file__, "--probe"], env=selected,
+                               capture_output=True, text=True, check=True, timeout=60)
+        devices = json.loads(probe.stdout)
+        if not any(device["type"] == CPU_DEVICE and "llvmpipe" in device["name"].lower()
+                   for device in devices):
+            raise ValueError("No llvmpipe CPU Vulkan device found.")
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError) as error:
+        detail = getattr(error, "stderr", None) or str(error)
+        raise RuntimeError(f"ARM64 software Vulkan preflight failed: {detail}. "
+                           "Check the QEMU CPU model and Mesa Lavapipe ICD.") from error
+    return selected, "ARM64 compatibility: Mesa Lavapipe (QEMU Nehalem, CPU rendering)"
 
 
 def native_vulkan_environment(environment):
+    if (environment.get("ASURT_ARM64_COMPATIBILITY") == "1"
+            and environment.get("ASURT_ARM64_VULKAN") != "system"):
+        return arm64_software_environment(environment)
     if any(environment.get(key) for key in RENDERER_OVERRIDES):
         return environment, "explicit renderer settings"
     for name in DRIVER_NAMES:
@@ -78,5 +106,10 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--probe"]:
         print(json.dumps(vulkan_devices()))
     else:
-        _, renderer = native_vulkan_environment(os.environ)
-        print(f"ASURT Ubuntu Vulkan renderer: {renderer}")
+        try:
+            _, renderer = native_vulkan_environment(os.environ)
+            print(f"ASURT Ubuntu Vulkan renderer: {renderer}")
+        except RuntimeError as error:
+            # Installation of ROS and the desktop tools is still useful even if
+            # the simulator's experimental graphics preflight fails.
+            print(f"ASURT Ubuntu Vulkan warning: {error}", file=sys.stderr)

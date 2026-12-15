@@ -325,7 +325,8 @@ install_ubuntu_compatibility() {
     echo 'Installing the full ASURT stack in the Ubuntu 22.04 compatibility environment.'
     args+=("${compatibility_args[@]}")
     # Preserve the existing entry filename for installed launchers and updates.
-    cat > "$temp/ubuntu24-enter" <<'ENTRY'
+    {
+    cat <<'ENTRY'
 #!/usr/bin/env bash
 set -euo pipefail
 # Older Distrobox versions reconstruct a shell command. Send paths and arguments as data.
@@ -334,8 +335,18 @@ code='import base64, os, sys; cwd, *args = map(os.fsdecode, base64.b64decode(sys
 tty=()
 [[ -t 0 && -t 1 ]] || tty=(--no-tty)
 export DBX_CONTAINER_MANAGER=podman
-exec distrobox-enter --name asurt-ubuntu2204 --no-workdir "${tty[@]}" -- python3 -c "$code" "$payload"
+clean=(env -u ROS_DISTRO -u ROS_VERSION -u ROS_PYTHON_VERSION
+    -u AMENT_PREFIX_PATH -u COLCON_PREFIX_PATH -u CMAKE_PREFIX_PATH
+    -u PYTHONHOME -u PYTHONPATH -u LD_LIBRARY_PATH -u ROS_PACKAGE_PATH
+    -u ASURT_ARM64_COMPATIBILITY)
 ENTRY
+    if [[ "$arm64_compatibility" == true ]]; then
+        printf '%s\n' 'clean+=(ASURT_ARM64_COMPATIBILITY=1)'
+    fi
+    cat <<'ENTRY'
+exec distrobox-enter --name asurt-ubuntu2204 --no-workdir "${tty[@]}" -- "${clean[@]}" python3 -c "$code" "$payload"
+ENTRY
+    } > "$temp/ubuntu24-enter"
     chmod 755 "$temp/ubuntu24-enter"
     if [[ -t 0 && -t 1 ]]; then
         "$temp/ubuntu24-enter" "${args[@]}"

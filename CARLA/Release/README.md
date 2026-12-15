@@ -164,6 +164,8 @@ CPU translation does not provide Vulkan hardware acceleration. UTM's display bac
 
 On translated AMD64 guests, sudo may fail with an effective-UID or nosuid error. The ARM64 installer provisions ROS and system dependencies through Podman's existing container-root execution, then installs ASURT as the normal desktop user. Rerun the updated installer to reuse an existing compatible container; no host security or mount changes are required.
 
+For ARM64 compatibility installations, the launcher selects Mesa Lavapipe with the QEMU Nehalem CPU model for the CARLA server, after checking that a llvmpipe Vulkan device can be enumerated. This avoids the LLVM 64-bit subtarget abort reproduced in an Apple Silicon UTM guest. The compatibility entry point clears inherited host ROS overlay variables, and the desktop launchers enter Distrobox on Ubuntu 24.04 and 26.04. The software-rendering settings apply to the server and its Vulkan probe, not the normal ROS/inference environment. Advanced users with a separately verified renderer may set ASURT_ARM64_VULKAN=system to use ordinary renderer selection instead. Vulkan enumeration was verified on the UTM guest; actual CARLA rendering and performance remain unqualified.
+
 ## Standalone CARLA on Ubuntu
 
 Use `--standalone` on native Ubuntu 22.04 or 24.04 x86-64 for the CARLA server and maps. It uses a separate installation directory. Use `--maps none` to install only the bundled map.

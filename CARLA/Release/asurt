@@ -14,7 +14,9 @@ root="${ASURT_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
 export ASURT_ROOT="$root"
 data_root="${root%/*}"
 if [[ "${data_root##*/}" == installations ]]; then data_root="${data_root%/*}"; fi
-if [[ -x "$data_root/.ubuntu24-enter" ]] && grep -Eq '^VERSION_ID="?24\.04"?$' /etc/os-release; then
+if [[ -x "$data_root/.ubuntu24-enter" ]] &&
+    grep -Eq '^ID="?ubuntu"?$' /etc/os-release &&
+    grep -Eq '^VERSION_ID="?(24|26)\.04"?$' /etc/os-release; then
     exec "$data_root/.ubuntu24-enter" env \
         "ASURT_STATE_ROOT=${ASURT_STATE_ROOT:-$data_root/state}" "$root/bin/asurt" "$@"
 fi
