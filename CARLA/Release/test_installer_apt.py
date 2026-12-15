@@ -17,6 +17,31 @@ UBUNTU = "http://archive.ubuntu.com/ubuntu"
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("awk"), "Bash and awk required")
 class AptSourcesTest(unittest.TestCase):
+    def test_release_launcher_routes_ubuntu_24_and_26_not_jammy(self):
+        launcher = (INSTALLER.parent / "CARLA/Release/asurt").read_text(encoding="utf-8")
+        routing = launcher[launcher.index('if [[ -x "$data_root/.ubuntu24-enter" ]]'):
+                           launcher.index("# A manager opened by")]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            entry = root / ".ubuntu24-enter"
+            entry.write_text('#!/bin/bash\nprintf "%s\\n" "$@"\n')
+            entry.chmod(0o755)
+            os_release = root / "os-release"
+            script = ('data_root="$1"; root="$1/current"; shift\n' +
+                      routing.replace("/etc/os-release", shlex.quote(str(os_release))) +
+                      'echo native\n')
+            for version in ("22.04", "24.04", "26.04"):
+                with self.subTest(version=version):
+                    os_release.write_text(f'ID=ubuntu\nVERSION_ID="{version}"\n')
+                    result = subprocess.run(["bash", "-c", script, "fixture", directory, "manager"],
+                                            capture_output=True, text=True, check=True)
+                    if version == "22.04":
+                        self.assertEqual(result.stdout.strip(), "native")
+                    else:
+                        self.assertEqual(result.stdout.splitlines(),
+                                         ["env", f"ASURT_STATE_ROOT={root}/state",
+                                          f"{root}/current/bin/asurt", "manager"])
+
     def test_host_compatibility_routing(self):
         installer = INSTALLER.read_text(encoding="utf-8")
         selection = installer[installer.index('architecture=$(dpkg --print-architecture)'):installer.index('if [[ "$standalone" == true ]]; then')]
@@ -65,6 +90,7 @@ root="$1"
 temp="$root"
 export PATH="$root/bin:$PATH"
 export FIXTURE_ROOT="$root" SETUP_STATUS="$4" ROOT_STATUS="${10}"
+export ROS_DISTRO=lyrical AMENT_PREFIX_PATH=/host/ros/install PYTHONPATH=/host/ros/python DISPLAY=:fixture
 repository=asurt-fsai/Simulation-27
 branch=testing
 maps=all
@@ -175,7 +201,7 @@ done
             executable = root / "bin" / name
             executable.write_text(body)
             executable.chmod(0o755)
-        (root / "Install-ASURT.sh").write_text('printf "%s\\n" "$@" > "$(dirname "$0")/forwarded"\nid -u > "$(dirname "$0")/installer-uid"\n')
+        (root / "Install-ASURT.sh").write_text('printf "%s\\n" "$@" > "$(dirname "$0")/forwarded"\nid -u > "$(dirname "$0")/installer-uid"\nenv > "$(dirname "$0")/installer-env"\n')
         (root / "manifest.json").write_text('{"ubuntu_packages":["ros-humble-ros-base","python3-pip"]}')
         return subprocess.run(
             ["bash", "-c", script, "test-compat", str(root), str(existing).lower(), str(ipv4).lower(),
@@ -190,6 +216,10 @@ done
             result = self.run_noble_install(root)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue((root / ".ubuntu24-enter").stat().st_mode & 0o111)
+            environment = (root / "installer-env").read_text().splitlines()
+            self.assertFalse(any(line.startswith(("ROS_DISTRO=", "AMENT_PREFIX_PATH=", "PYTHONPATH=",
+                                                   "ASURT_ARM64_COMPATIBILITY=")) for line in environment))
+            self.assertIn("DISPLAY=:fixture", environment)
             self.assertIn("docker.io/library/ubuntu:22.04", (root / "created").read_text())
             self.assertIn('Acquire::ForceIPv4 "true";', (root / "99-asurt-ubuntu2204").read_text())
             self.assertFalse((root / "apt-commands").exists())
@@ -224,6 +254,11 @@ done
             self.assertFalse((root / "root-exec-args").exists())
             self.assertTrue((root / "forwarded").exists())
             self.assertTrue((root / ".ubuntu24-enter").exists())
+            environment = (root / "installer-env").read_text().splitlines()
+            self.assertIn("ASURT_ARM64_COMPATIBILITY=1", environment)
+            self.assertFalse(any(line.startswith(("ROS_DISTRO=", "AMENT_PREFIX_PATH=", "PYTHONPATH="))
+                                 for line in environment))
+            self.assertIn("DISPLAY=:fixture", environment)
 
     def test_arm64_provisions_qemu_only_for_exec_format_error(self):
         with tempfile.TemporaryDirectory() as directory:
