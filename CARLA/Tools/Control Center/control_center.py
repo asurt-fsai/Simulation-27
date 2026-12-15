@@ -4,12 +4,14 @@ from pathlib import Path
 import json
 import os
 import queue
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
+from uuid import uuid4
 
 ROOT = Path(os.environ.get("ASURT_ROOT", Path(__file__).resolve().parents[2]))
 LAUNCH = ROOT / "Simulation/CARLA/Launchers" if os.environ.get("ASURT_PORTABLE") else Path("/mnt/e/ASURT/Simulation/CARLA/Launchers")
@@ -19,6 +21,7 @@ if os.environ.get("ASURT_PORTABLE") and BUNDLED_RVIZ.is_dir():
     RVIZ = BUNDLED_RVIZ
 sys.path[:0] = [str(RVIZ), str(LAUNCH)]
 import module_control
+from lap_counter import read_lap_status
 from module_settings import ModuleSettings
 from session import (LOG_ROOT, MAP_LABELS, PROFILES, RVIZ_PRESETS, SESSION_REQUIRED_TOOLS,
                      last_session_failure, launch_error, running_session)
@@ -61,6 +64,8 @@ class ControlCenter:
         root.configure(bg=BG)
         self.busy = False
         self.messages = queue.Queue()
+        self.diagnostic_results = queue.Queue()
+        self.diagnostic_busy = False
         self.tool_buttons = {}
         self.tool_processes = {}
         self.cards = {}
@@ -78,6 +83,7 @@ class ControlCenter:
         self.snapshot = {}
         self.info = tk.StringVar(value="Module switches persist across restarts.")
         self.connection = tk.StringVar(value="Checking simulator...")
+        self.run_metrics = tk.StringVar(value="No run statistics")
         self.layout()
         self.refresh()
         root.after(250, self.poll)
@@ -198,6 +204,13 @@ class ControlCenter:
         self.online = self.label(header, "", 10, DIM)
         self.online.configure(textvariable=self.connection)
         self.online.pack(anchor="w", pady=(3, 0))
+        stats = tk.Frame(header, bg=BG)
+        stats.pack(fill="x", pady=(6, 0))
+        self.label(stats, "", 9, DIM).pack(side="left", fill="x", expand=True)
+        stats.winfo_children()[-1].configure(textvariable=self.run_metrics, wraplength=670)
+        self.button(stats, "Run history", self.show_run_history).pack(side="right", padx=3)
+        self.button(stats, "New run", self.reset_run).pack(side="right", padx=3)
+        self.button(stats, "ROS terminal", self.ros_terminal).pack(side="right", padx=3)
         main = tk.Frame(self.root, bg=BG, padx=18)
         main.pack(expand=True, fill="both")
         main.columnconfigure(0, weight=5)
@@ -361,6 +374,7 @@ class ControlCenter:
             details = tk.Frame(card, bg=CARD)
             source = item.get("source", "Bundled")
             self.label(details, f"{source} · {item['topic']}", 8, DIM).pack(fill="x")
+            self.button(details, "Inspect ROS and logs", lambda ident=item['id']: self.inspect_module(ident)).pack(anchor="w", pady=(3, 0))
             self.cards[item["id"]] = (control, status)
             self.module_headers[item["id"]] = (detail_toggle, label)
             self.module_details[item["id"]] = details
@@ -396,6 +410,22 @@ class ControlCenter:
                 connection = (f"CARLA stopped · {failure['message']}" if failure
                               else "No ASURT simulator session is active")
             self.connection.set(connection)
+            stats = read_lap_status(active)
+            def seconds(value):
+                return '--' if not isinstance(value, (int, float)) else f'{int(value)//60:02d}:{value%60:06.3f}'
+            def number(key, scale=1.):
+                value = stats.get(key)
+                return '--' if not isinstance(value, (int, float)) else f'{value*scale:.1f}'
+            laps = stats if stats.get('available') else {}
+            motion_note = ' (partial)' if stats.get('run_available') and not stats.get('motion_complete') else ''
+            self.run_metrics.set(
+                f"Laps {laps.get('lap_count', '--')}  ·  Current {seconds(laps.get('current_lap_time_s'))}  ·  "
+                f"Last {seconds(laps.get('last_lap_time_s'))}  ·  Best {seconds(laps.get('best_lap_time_s'))}  ·  "
+                f"Cones hit {stats.get('distinct_cones_hit') if stats.get('distinct_cones_hit') is not None else '--'}\n"
+                f"Run {seconds(stats.get('run_elapsed_s'))}  ·  {number('distance_m')} m{motion_note}  ·  "
+                f"Max/avg {number('max_speed_mps', 3.6)}/{number('avg_speed_mps', 3.6)} km/h  ·  "
+                f"Contacts {stats.get('total_collision_events') if stats.get('total_collision_events') is not None else '--'}"
+                if active else 'No run statistics')
             self.online.configure(fg=GREEN if on else GOLD)
             if (os.environ.get("ASURT_PROFILE") == "windows"
                     and not (LAUNCH.parent / "Runtime/Active/asurt-linux-flat").is_dir()):
@@ -451,6 +481,115 @@ class ControlCenter:
 
     def open_module_settings(self):
         ModuleSettings(self.root, self.refresh)
+
+    def ros_terminal(self):
+        active = self.active_session()
+        domain = str((active or {}).get('ros_domain_id', os.environ.get('ROS_DOMAIN_ID', '46')))
+        terminal = shutil.which('xterm')
+        if not terminal:
+            self.info.set('Install xterm to open the ASURT ROS terminal.')
+            return
+        try:
+            subprocess.Popen([terminal, '-T', f'ASURT ROS domain {domain}', '-e',
+                              'bash', '--noprofile', '--norc', '-i'],
+                             env=dict(os.environ, ROS_DOMAIN_ID=domain, ASURT_ROS_DOMAIN_ID=domain),
+                             start_new_session=True)
+        except OSError as exc:
+            self.info.set(str(exc))
+
+    def show_text(self, title, text):
+        window = tk.Toplevel(self.root)
+        window.title(title)
+        window.geometry('800x560')
+        body = tk.Text(window, wrap='word', padx=12, pady=12)
+        scroll = tk.Scrollbar(window, command=body.yview)
+        body.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right', fill='y')
+        body.pack(fill='both', expand=True)
+        body.insert('1.0', text)
+        body.configure(state='disabled')
+        return window
+
+    def inspect_module(self, ident):
+        if self.diagnostic_busy:
+            self.info.set('A ROS diagnostic sample is already running.')
+            return
+        active = self.active_session()
+        item = next((m for m in self.snapshot.get('modules', []) if m['id'] == ident), None)
+        if not active or not item or active.get('phase') != 'ready':
+            self.info.set('Start the simulator to inspect live module topics.')
+            return
+        config = module_control.module_sources(Path(active['module_config']) / 'module-sources.json')
+        settings = config.get(ident, {})
+        inputs = settings.get('scanned_inputs', {})
+        if not isinstance(inputs, dict):
+            inputs = {}
+        remaps = settings.get('input_settings', {}).get('topics', {})
+        inputs = {remaps.get(topic, topic): kind for topic, kind in inputs.items()}
+        request = dict(output=item['topic'], drive=settings.get('drive_topic', ''),
+                       domain=int(active.get('ros_domain_id', 46)), inputs=inputs)
+        self.diagnostic_busy = True
+        self.info.set(f"Sampling {item['label']} ROS inputs and output…")
+        def read():
+            directory = Path(active['log'])
+            report = {'module': item, 'source_registration': settings}
+            try:
+                report['supervisor'] = json.loads((directory / 'module-status.json').read_text()).get(ident, {})
+                log = directory / f'{ident}.log'
+                with log.open('rb') as stream:
+                    stream.seek(max(0, log.stat().st_size - 18000))
+                    report['log_tail'] = stream.read().decode('utf-8', errors='replace')
+            except (OSError, ValueError):
+                pass
+            try:
+                command = [sys.executable, str(RVIZ / 'module_inputs.py'), json.dumps(request)]
+                setup = item.get('runtime', {}).get('setup')
+                # Custom message interfaces may exist only in this module's overlay.
+                # Source it in the diagnostic subprocess, never in the manager.
+                if setup and Path(setup).is_file():
+                    command = ['bash', '-c', 'set -e; source "$1"; shift; exec "${ASURT_MODULE_VENV_PYTHON:-$1}" "${@:2}"',
+                               'asurt-module-probe', setup, *command]
+                result = subprocess.run(command,
+                                        env=dict(os.environ, ROS_DOMAIN_ID=str(request['domain'])),
+                                        capture_output=True, text=True, timeout=12, check=True)
+                report['live_ros'] = json.loads(result.stdout)
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                report['probe_error'] = str(exc)
+            self.diagnostic_results.put((f"{item['label']} · ROS diagnostics", json.dumps(report, indent=2)))
+        threading.Thread(target=read, daemon=True).start()
+
+    def show_run_history(self):
+        active = self.active_session()
+        status = read_lap_status(active)
+        window = self.show_text('Run performance', json.dumps(status, indent=2))
+        path = status.get('lap_history_csv')
+        if active and path and Path(path).is_file() and Path(path).resolve().is_relative_to(Path(active['log']).resolve()):
+            def export():
+                destination = filedialog.asksaveasfilename(parent=window, defaultextension='.csv',
+                                                           filetypes=[('CSV', '*.csv')])
+                if destination:
+                    try:
+                        shutil.copyfile(path, destination)
+                    except OSError as exc:
+                        messagebox.showerror('Export run history', str(exc), parent=window)
+            self.button(window, 'Export lap history CSV', export).pack(side='bottom', fill='x')
+
+    def reset_run(self):
+        active = self.active_session()
+        if not active or active.get('phase') != 'ready':
+            return
+        if not messagebox.askyesno('New run', 'Reset current run statistics? Previous lap history is preserved.', parent=self.root):
+            return
+        if self.active_session() != active:
+            return
+        path = Path(active['log']) / 'run-reset.json'
+        try:
+            with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as stream:
+                temporary = Path(stream.name)
+                json.dump({'id': uuid4().hex}, stream)
+            temporary.replace(path)
+        except OSError as exc:
+            self.info.set(str(exc))
 
     def download_wslg(self):
         from release_update import launch_terminal
@@ -540,6 +679,11 @@ class ControlCenter:
         threading.Thread(target=send, daemon=True).start()
 
     def poll(self):
+        while not self.diagnostic_results.empty():
+            title, text = self.diagnostic_results.get_nowait()
+            self.diagnostic_busy = False
+            self.show_text(title, text)
+            self.info.set('ROS diagnostic sample complete.')
         for name, (process, log, offset) in tuple(self.tool_processes.items()):
             if (code := process.poll()) is not None:
                 del self.tool_processes[name]

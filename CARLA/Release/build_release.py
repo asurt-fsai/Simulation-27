@@ -339,7 +339,7 @@ def relocate(stack, source):
 
 
 def adapt_inference(stack):
-    for name in ("inference.py", "cuda-requirements.txt"):
+    for name in ("inference.py", "cuda-requirements.txt", "torch-runtime.json"):
         copy(HERE / name, stack / "bin" / name)
     systems = stack / "Simulation/Systems"
     planner = systems / "PathPlanning/Launch/run_deep_learning_planner.sh"

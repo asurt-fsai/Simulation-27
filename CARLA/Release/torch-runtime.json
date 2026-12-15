@@ -1,0 +1,4 @@
+{
+  "cpu": {"version": "2.7.1", "flavor": "cpu", "index": "https://download.pytorch.org/whl/cpu"},
+  "gpu": {"version": "2.7.1", "flavor": "cu128", "index": "https://download.pytorch.org/whl/cu128"}
+}

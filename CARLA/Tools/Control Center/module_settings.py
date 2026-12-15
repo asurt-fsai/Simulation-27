@@ -29,9 +29,9 @@ class ModuleSettings:
         "drive_topic": "Drive command output (AckermannDriveStamped)",
         "planner_input_topic": "Original planner input override (leave blank for auto)",
         "dependencies": "Dependencies (comma-separated IDs)",
-        "binary": "Local executable",
+        "binary": "Local executable or imported ROS launch file",
         "setup": "ROS workspace setup script (optional)",
-        "arguments": "Command arguments (optional)",
+        "arguments": "Command arguments (imported planners default to simulation time)",
     }
 
     def __init__(self, parent, changed):
@@ -74,6 +74,24 @@ class ModuleSettings:
         self.inputs_tab = ttk.Frame(self.views, padding=8)
         self.views.add(self.inputs_tab, text="Inputs")
         self.configure_inputs_tab(self.inputs_tab)
+        self.runtime_tab = ttk.Frame(self.views, padding=10)
+        self.views.add(self.runtime_tab, text="Runtime")
+        self.manual_source = tk.StringVar(self.window)
+        self.runtime_summary = tk.StringVar(self.window)
+        ttk.Label(self.runtime_tab, text="External source folder (optional; not modified)").pack(anchor="w")
+        source_row = ttk.Frame(self.runtime_tab)
+        source_row.pack(fill="x", pady=(4, 8))
+        self.source_entry = ttk.Entry(source_row, textvariable=self.manual_source)
+        self.source_entry.pack(side="left", fill="x", expand=True)
+        self.source_browse = ttk.Button(source_row, text="Browse…", command=self.choose_manual_source)
+        self.source_browse.pack(side="left", padx=(4, 0))
+        self.review_dependencies = ttk.Button(self.runtime_tab, text="Scan and review Python dependencies…", command=self.review_manual_dependencies)
+        self.review_dependencies.pack(anchor="w", pady=(0, 5))
+        self.configure_parameter = ttk.Button(self.runtime_tab, text="Set ROS parameter / model file…", command=self.configure_runtime_parameter)
+        self.configure_parameter.pack(anchor="w", pady=(0, 5))
+        self.rollback_version = ttk.Button(self.runtime_tab, text="Restore previous version…", command=self.rollback_runtime)
+        self.rollback_version.pack(anchor="w", pady=(0, 8))
+        ttk.Label(self.runtime_tab, textvariable=self.runtime_summary, wraplength=480).pack(anchor="w")
         self.model_tab = ttk.Frame(self.views, padding=10)
         self.views.add(self.model_tab, text="Detection model")
         self.views.hide(self.model_tab)
@@ -253,6 +271,9 @@ class ModuleSettings:
         self.selected = selected
         self.editable = editable
         self.pending_import = {kind: values[kind] for kind in ("github", "zip") if values.get(kind)}
+        self.pending_manual_runtime = values.get("manual_runtime", {})
+        self.manual_source.set(values.get("source", self.pending_manual_runtime.get("source", "")))
+        self.refresh_runtime_summary()
         self.input_selection = {key: dict(value) for key, value in values.get("input_settings", {}).items()}
         for source, target in self.input_selection.get("topics", {}).items():
             self.input_selection["topics"][source] = module_inputs.public_input_topic(target)
@@ -277,7 +298,11 @@ class ModuleSettings:
     def update_actions(self):
         stock = self.stock(self.selected)
         configured = self.sources.get(self.selected, {}).get("binary")
-        buildable = bool(self.pending_import or ((stock or configured) and (module_control.ROOT / "bin/dev-build").is_file()))
+        selected_settings = self.sources.get(self.selected, {})
+        manual_external = (selected_settings.get("manual_runtime") or
+                           (selected_settings.get("manual_custom") and not stock)) and not self.pending_import
+        buildable = bool(self.pending_import or (not manual_external and (stock or configured)
+                                                  and (module_control.ROOT / "bin/dev-build").is_file()))
         enabled = {
             "Add module": True, "Update module": bool(self.selected), "Save": self.editable or self.inputs_dirty,
             "Use bundled build": bool(stock), "Remove module": bool(self.selected), "Build": buildable,
@@ -290,6 +315,13 @@ class ModuleSettings:
         self.reset_model.configure(state="normal" if model_enabled and self.sources.get(self.selected, {}).get(
             "yolo_model_path") else "disabled")
         self.list.configure(state="disabled" if self.busy else "normal")
+        manual_edit = self.editable and not self.pending_import and not self.busy
+        self.source_entry.configure(state="normal" if manual_edit else "readonly")
+        self.source_browse.configure(state="normal" if manual_edit else "disabled")
+        self.review_dependencies.configure(state="normal" if manual_edit else "disabled")
+        self.configure_parameter.configure(state="normal" if self.editable and not self.busy else "disabled")
+        self.rollback_version.configure(state="normal" if self.selected and not self.editable and not self.busy
+                                        and self.sources.get(self.selected, {}).get("previous_versions") else "disabled")
         configure_inputs = bool(self.selected or self.editable) and not self.busy
         self.add_subscription.configure(state="normal" if configure_inputs else "disabled")
         self.refresh_topics.configure(state="normal" if configure_inputs and not self.input_scan_running else "disabled")
@@ -327,6 +359,10 @@ class ModuleSettings:
 
     def input_context(self):
         settings = dict(self.sources.get(self.selected, {}), **self.pending_import)
+        if not self.pending_import and self.editable:
+            settings["source"] = self.manual_source.get().strip()
+            settings.pop("github", None)
+            settings.pop("zip", None)
         settings.update({key: self.variables[key].get().strip() for key in ("topic", "drive_topic", "group")})
         settings.update(input_modes=self.input_modes, input_settings=self.input_selection)
         return settings
@@ -530,7 +566,8 @@ class ModuleSettings:
             try:
                 folder = Path(source) if source else None
                 if folder is None and binary:
-                    folder = module_inputs.executable_package(binary)
+                    roots, installed = github_modules.manual_package_locations(binary)
+                    folder = next((path for path in [*roots, *installed] if (path / "package.xml").is_file()), None)
                 if folder and (folder / "package.xml").is_file():
                     scanned, modes, outputs = module_inputs.scan_topics(folder)
                     metadata = github_modules.module_metadata(folder)
@@ -570,6 +607,11 @@ class ModuleSettings:
                         if module_inputs.TOPIC.fullmatch(declared) and not self.variables[key].get().strip():
                             self.variables[key].set(declared)
                     topic, drive = module_inputs.output_defaults(outputs)
+                    if self.variables["group"].get().strip().casefold() == "custom":
+                        if drive:
+                            self.variables["group"].set("Control")
+                        elif outputs.get(topic) == module_inputs.PATH:
+                            self.variables["group"].set("PathPlanning")
                     if self.is_controller() and drive and not self.variables["drive_topic"].get().strip():
                         self.variables["drive_topic"].set(drive)
                     if topic and not self.variables["topic"].get().strip():
@@ -685,11 +727,180 @@ class ModuleSettings:
                     setup = module_inputs.executable_setup(path)
                     self.variables["setup"].set(str(setup) if setup else "")
                 self.pending_import = {}
+                self.pending_manual_runtime = {}
+                self.manual_source.set("")
+                self.refresh_runtime_summary()
                 self.scanned_inputs = {}
                 self.detected_planner_input = ""
                 self.update_controller_fields()
                 self.load_inputs()
                 self.queue_input_scan()
+                self.update_actions()
+            elif key == "setup" and path != old_binary:
+                self.pending_manual_runtime = {}
+                self.refresh_runtime_summary()
+
+    def refresh_runtime_summary(self):
+        imported = next(iter(self.pending_import.values()), {})
+        runtime = self.pending_manual_runtime or imported.get("runtime", {})
+        if runtime:
+            self.runtime_summary.set(f"Profile: {runtime.get('dependency_profile', 'default')}\n"
+                                     f"Virtual environment: {runtime.get('venv', 'not available')}\n"
+                                     f"Build: {runtime.get('build', '')}\n"
+                                     f"Runtime setup: {runtime.get('setup', '')}\n"
+                                     f"Log: {runtime.get('log', '')}\n"
+                                     "Private dependencies take precedence over bundled torch.")
+        else:
+            self.runtime_summary.set("Save scans the source and installed package and opens mandatory dependency review when the private virtual environment is missing or stale. Import names are hints only. External builds remain user-owned; choose a new executable via Update module.")
+
+    def choose_manual_source(self):
+        folder = filedialog.askdirectory(parent=self.window, initialdir=self.manual_source.get() or self.workspace)
+        if folder:
+            self.manual_source.set(folder)
+            self.pending_manual_runtime = {}
+            self.refresh_runtime_summary()
+            self.queue_input_scan()
+
+    def review_manual_dependencies(self, *, scan=None, save_after=False):
+        binary = self.variables["binary"].get().strip()
+        setup = self.variables["setup"].get().strip()
+        original_source = self.manual_source.get().strip()
+        source = original_source
+        if not binary or not Path(binary).is_file():
+            messagebox.showerror("Dependencies", "Choose the module executable first.", parent=self.window)
+            return
+        try:
+            if scan is None:
+                scan = github_modules.scan_manual_dependencies(binary, source)
+            if not source and scan["sources"]:
+                source = scan["sources"][0]
+                scan = github_modules.scan_manual_dependencies(binary, source)
+            signature = github_modules.manual_runtime_signature(binary, setup, source, scan)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Dependencies", str(error), parent=self.window)
+            return
+        dialog = tk.Toplevel(self.window)
+        dialog.title("Review module dependencies")
+        dialog.transient(self.window)
+        panel = ttk.Frame(dialog, padding=12)
+        panel.pack(fill="both", expand=True)
+        ttk.Label(panel, text="Safe declared base requirements are preselected for your review. Optional profiles and extras are not selected automatically. Import-name hints never become install requests. Pip resolves selected wheels and transitive dependencies. A fresh private venv preserves the external source and previous runtime; Cancel leaves the current registration unchanged.", wraplength=660).pack(anchor="w")
+        choices = tk.Listbox(panel, selectmode="multiple", exportselection=False, width=88, height=9)
+        choices.pack(fill="both", expand=True, pady=6)
+        prior = self.pending_manual_runtime or self.sources.get(self.selected, {}).get("manual_runtime", {})
+        previous = prior.get("requirements", [])
+        candidates = sorted(set(scan["requirements"]) | set(previous))
+        for index, req in enumerate(candidates):
+            origins = scan["requirements"].get(req, ["previous private runtime"])
+            choices.insert("end", f"{req}  —  {', '.join(origins)}")
+            if req in scan["base_requirements"]:
+                choices.selection_set(index)
+        ttk.Label(panel, text="Additional explicitly reviewed PEP 508 requirements (one per line; no URLs or pip flags)").pack(anchor="w")
+        extra = tk.Text(panel, height=3, width=88)
+        extra.pack(fill="x")
+        ttk.Label(panel, text="Dependency profile").pack(anchor="w")
+        profile = ttk.Combobox(panel, values=("default", "cpu", "gpu"), state="readonly")
+        profile.set(prior.get("dependency_profile", "default"))
+        profile.pack(anchor="w")
+        detail = tk.Text(panel, height=9, width=88, wrap="word")
+        detail.pack(fill="both", expand=True, pady=6)
+        detail.insert("1.0", "Sources: " + ", ".join(scan["sources"]) + "\nInstalled package: " + ", ".join(scan["installed"])
+                      + "\nStatic imports (informational): " + ", ".join(scan["imports"])
+                      + "\nModels: " + ", ".join(scan["models"]) + "\n" + "\n".join(scan["warnings"]))
+        detail.configure(state="disabled")
+        selected = None
+
+        def approve():
+            nonlocal selected
+            try:
+                requirements = [candidates[index] for index in choices.curselection()]
+                requirements.extend(github_modules.validated_requirement(line) for line in extra.get("1.0", "end").splitlines() if line.strip())
+            except ValueError as error:
+                messagebox.showerror("Dependencies", str(error), parent=dialog)
+                return
+            selected = (requirements, profile.get())
+            dialog.destroy()
+
+        ttk.Button(panel, text="Prepare selected requirements and check runtime", command=approve).pack(anchor="e")
+        ttk.Button(panel, text="Cancel", command=dialog.destroy).pack(anchor="e")
+        dialog.grab_set()
+        self.window.wait_window(dialog)
+        self.window.grab_set()
+        if selected is None:
+            return
+        requirements, device = selected
+        log_dir = self.workspace / "build" / "manual-runtime"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log = log_dir / f"runtime-{time.time_ns()}.log"
+
+        def complete(result):
+            if (self.variables["binary"].get().strip(), self.variables["setup"].get().strip(), self.manual_source.get().strip()) != (binary, setup, original_source):
+                self.status.set("Module fields changed during preparation. Previous registration remains unchanged; Save to review again.")
+                return
+            latest = github_modules.scan_manual_dependencies(binary, source)
+            if not github_modules.manual_runtime_current(result, binary, setup, source, latest):
+                self.status.set("Module source or build changed during preparation. Previous registration remains unchanged; Save to review again.")
+                return
+            self.pending_manual_runtime = result
+            self.manual_source.set(source)
+            self.refresh_runtime_summary()
+            if save_after:
+                self.save()
+            else:
+                self.status.set(f"Private venv checked. Save to select it: {log}")
+
+        self.background("Preparing private module dependencies…", log,
+                        lambda: github_modules.prepare_manual_runtime(module_control.ROOT, self.workspace, binary, setup,
+                                                                      source, requirements, device, log, hints=scan["imports"], signature=signature),
+                        complete, title="Module dependencies")
+
+    def configure_runtime_parameter(self):
+        name = simpledialog.askstring("ROS parameter", "Exact parameter name used by the module (e.g. model_path)", parent=self.window)
+        if not name:
+            return
+        if not module_inputs.PARAMETER.fullmatch(name):
+            messagebox.showerror("ROS parameter", "Enter a valid ROS parameter name.", parent=self.window)
+            return
+        if messagebox.askyesno("ROS parameter", "Select a model or other parameter file?", parent=self.window):
+            path = filedialog.askopenfilename(parent=self.window, initialdir=self.manual_source.get() or self.workspace)
+            if not path:
+                return
+            runtime = next(iter(self.pending_import.values()), {}).get("runtime", {})
+            value = path if runtime.get("entrypoint_kind") == "launch" else json.dumps(path)
+        else:
+            value = simpledialog.askstring("ROS parameter", "Parameter value (ROS YAML scalar, e.g. true, 12, or a quoted string)", parent=self.window)
+            if value is None:
+                return
+        try:
+            args = shlex.split(self.variables["arguments"].get())
+        except ValueError as error:
+            messagebox.showerror("ROS parameter", str(error), parent=self.window)
+            return
+        if any(arg.startswith(name + ":=") or (":" + name + ":=") in arg for arg in args):
+            messagebox.showerror("ROS parameter", "This parameter is already in Command arguments; edit its existing value there.", parent=self.window)
+            return
+        runtime = next(iter(self.pending_import.values()), {}).get("runtime", {})
+        if runtime.get("entrypoint_kind") == "launch":
+            args.append(f"{name}:={value}")
+        else:
+            args.extend(["--ros-args", "-p", f"{name}:={value}", "--"])
+        self.variables["arguments"].set(shlex.join(args))
+
+    def rollback_runtime(self):
+        name = self.selected
+        current = self.sources.get(name, {})
+        history = current.get("previous_versions", [])
+        if not history:
+            return
+        choices = "\n".join(f"{i + 1}: {entry.get('binary', 'Bundled')} | {entry.get('setup', '')}" for i, entry in enumerate(history))
+        selected = simpledialog.askinteger("Restore module version", choices + "\nChoose version number", minvalue=1, maxvalue=len(history), parent=self.window)
+        if selected is None:
+            return
+        restored = dict(history[selected - 1])
+        restored["previous_versions"] = github_modules.version_history(current, history[:selected - 1] + history[selected:])
+        restored["revision"] = time.time_ns()
+        if messagebox.askyesno("Restore module version", "Restore this saved registration? External files are not copied or changed.", parent=self.window):
+            self.commit(dict(self.sources, **{name: restored}), name)
 
     def browse_model(self):
         name = self.selected
@@ -747,6 +958,8 @@ class ModuleSettings:
         return updated
 
     def save(self):
+        if self.busy:
+            return
         if not self.editable:
             return self.save_inputs()
         values = {key: field.get().strip() for key, field in self.variables.items()}
@@ -773,9 +986,48 @@ class ModuleSettings:
                 if field in previous_settings:
                     values[field] = previous_settings[field]
         if values["binary"]:
+            for imported in self.pending_import.values():
+                runtime = imported.get("runtime", {})
+                if runtime.get("entrypoints") and (runtime["entrypoints"].get(runtime.get("entrypoint")) != values["binary"]
+                        or runtime.get("setup") != values["setup"]):
+                    messagebox.showerror("Module Settings", "This imported build's entrypoint/setup has changed. Use Browse to switch to a manual executable, or reimport the source.", parent=self.window)
+                    return
             values.update(self.pending_import)
             if "zip" in self.pending_import:
                 values["standalone"] = True
+            if not self.pending_import:
+                values["manual_custom"] = True
+                source = self.manual_source.get().strip()
+                if source:
+                    if not Path(source).is_absolute() or not Path(source).is_dir():
+                        messagebox.showerror("Module Settings", "Choose an existing absolute source folder.", parent=self.window)
+                        return
+                    values["source"] = source
+                else:
+                    values.pop("source", None)
+                runtime = self.pending_manual_runtime
+                try:
+                    binary_path = Path(values["binary"])
+                    if not binary_path.is_absolute() or not binary_path.is_file() or not os.access(binary_path, os.X_OK):
+                        raise ValueError("Choose an existing absolute module executable.")
+                    if values["setup"] and (not Path(values["setup"]).is_absolute() or not Path(values["setup"]).is_file()):
+                        raise ValueError("Choose an existing absolute ROS setup script.")
+                    scan = github_modules.scan_manual_dependencies(values["binary"], source)
+                    if not github_modules.manual_runtime_current(runtime, values["binary"], values["setup"], source, scan):
+                        # Nothing is written to module-sources until a reviewed, checked
+                        # candidate exists. Cancel/failure therefore preserves the old config.
+                        self.review_manual_dependencies(scan=scan, save_after=True)
+                        return
+                except (OSError, ValueError) as error:
+                    messagebox.showerror("Module dependencies", str(error), parent=self.window)
+                    return
+                values["manual_runtime"] = runtime
+        previous_history = previous_settings.get("previous_versions", [])
+        if previous_settings and previous == name and any(previous_settings.get(key) != values.get(key)
+                for key in ("binary", "setup", "manual_runtime", "github", "zip")):
+            values["previous_versions"] = github_modules.version_history(previous_settings)
+        elif previous_history and previous == name:
+            values["previous_versions"] = previous_history
         sources = self.sources.copy()
         rename = (previous, name) if previous and previous != name else None
         if rename:
@@ -833,6 +1085,10 @@ class ModuleSettings:
     def source_folder(self):
         name = self.selected
         settings = self.sources.get(name, {})
+        if self.editable and self.manual_source.get().strip():
+            folder = Path(self.manual_source.get().strip())
+            if folder.is_dir():
+                return folder
         imported = (self.pending_import.get("github") or self.pending_import.get("zip")
                     or settings.get("github") or settings.get("zip"))
         if imported:
@@ -907,13 +1163,18 @@ class ModuleSettings:
             self.build_github(name, value, previous)
 
     def build_github(self, name, value, previous, *, rebuild=False):
+        profile = (previous or {}).get("runtime", {}).get("dependency_profile", "default")
+        if not rebuild:
+            profile = self.choose_dependency_profile(profile)
+            if profile is None:
+                return
         log_dir = self.workspace / "build" / "github"
         log_dir.mkdir(parents=True, exist_ok=True)
         log = log_dir / f"build-{time.time_ns()}.log"
         self.background(
             "Fetching source, checking dependencies and building…", log,
             lambda: github_modules.import_module(module_control.ROOT, self.workspace, value, log, previous,
-                                                 rebuild=rebuild),
+                                                 rebuild=rebuild, dependency_profile=profile),
             lambda result: self.review_import(name, result, log, "github", rebuild=rebuild),
         )
 
@@ -933,6 +1194,11 @@ class ModuleSettings:
     def build_zip(self, name, archive=None):
         rebuild = archive is None
         previous = self.pending_import.get("zip") if rebuild else None
+        profile = (previous or self.sources.get(name, {}).get("zip", {})).get("runtime", {}).get("dependency_profile", "default")
+        if not rebuild:
+            profile = self.choose_dependency_profile(profile)
+            if profile is None:
+                return
         log_dir = self.workspace / "build" / "zip"
         log_dir.mkdir(parents=True, exist_ok=True)
         log = log_dir / f"build-{time.time_ns()}.log"
@@ -940,19 +1206,49 @@ class ModuleSettings:
                   else "Extracting ZIP, checking dependencies and building…")
         self.background(
             status, log,
-            lambda: github_modules.import_zip(module_control.ROOT, self.workspace, archive, log, previous=previous),
+            lambda: github_modules.import_zip(module_control.ROOT, self.workspace, archive, log, previous=previous,
+                                               dependency_profile=profile),
             lambda result: self.review_import(name, result, log, "zip", rebuild=rebuild),
         )
+
+    def choose_dependency_profile(self, initial):
+        dialog = tk.Toplevel(self.window)
+        dialog.title("Module Python dependencies")
+        dialog.transient(self.window)
+        panel = ttk.Frame(dialog, padding=12)
+        panel.pack(fill="both", expand=True)
+        ttk.Label(panel, text="Use the module's default requirements, explicitly select CPU, or choose GPU if the module provides GPU requirements.",
+                  wraplength=420).pack(anchor="w", pady=(0, 8))
+        choice = ttk.Combobox(panel, values=("default", "cpu", "gpu"), state="readonly")
+        choice.set(initial if initial in ("default", "cpu", "gpu") else "default")
+        choice.pack(fill="x")
+        selected = None
+
+        def confirm():
+            nonlocal selected
+            selected = choice.get()
+            dialog.destroy()
+
+        ttk.Button(panel, text="Build", command=confirm).pack(anchor="e", pady=(8, 0))
+        dialog.grab_set()
+        self.window.wait_window(dialog)
+        self.window.grab_set()
+        return selected
 
     def review_import(self, name, result, log, source_kind, *, rebuild):
         executables = result["executables"]
         existing = self.form_values(name) if name else {}
+        runtime = result.get("runtime", {})
+        old_runtime = existing.get(source_kind, {}).get("runtime", {})
         old_binary = Path(existing.get("binary", ""))
         preferred = "/".join((old_binary.parent.name, old_binary.name))
         if name and not existing.get("binary") and self.stock(name):
             old_binary = Path(self.stock(name).binary)
             preferred = "/".join((old_binary.parent.name, old_binary.name))
-        key = preferred if preferred in executables else None
+        prior_entrypoint = old_runtime.get("entrypoint", preferred)
+        key = prior_entrypoint if prior_entrypoint in executables else None
+        if not key and runtime.get("preferred_entrypoint") in executables:
+            key = runtime["preferred_entrypoint"]
         if not key and len(executables) == 1:
             key = next(iter(executables))
         if not key:
@@ -970,14 +1266,18 @@ class ModuleSettings:
                 index += 1
             fields["id"] = f"{original}_{index}"
         fields.update(binary=str(binary), setup=str(result["setup"]))
-        fields[source_kind] = dict(result[source_kind], package_source=str(folder))
+        fields[source_kind] = dict(result[source_kind], package_source=str(folder), runtime=dict(
+            runtime, entrypoint=key, entrypoint_kind="launch" if "/launch/" in key else "executable",
+            launch_sim_time=key in runtime.get("launch_sim_time", [])))
         fields["scanned_inputs"], fields["input_modes"], outputs = module_inputs.scan_topics(folder)
+        if "/launch/" in key and "ackermann_msgs/msg/AckermannDriveStamped" in outputs.values():
+            raise ValueError("The selected package publishes a drive command. Choose an executable so controller safety remaps can be applied.")
         if not name:
             topic, drive = module_inputs.output_defaults(outputs)
+            if fields.get("group", "").casefold() == "custom" and outputs.get(topic) == module_inputs.PATH:
+                fields["group"] = "PathPlanning"
             if fields.get("group", "").casefold() == "control":
                 fields["drive_topic"] = fields.get("drive_topic") or drive
-                if not fields.get("arguments"):
-                    fields["arguments"] = "--ros-args -p use_sim_time:=true"
             if not fields.get("topic"):
                 fields["topic"] = topic if fields.get("drive_topic") or topic != "/drive" else drive
         fields["detected_planner_input"] = module_inputs.planner_subscription(fields["scanned_inputs"])
@@ -993,12 +1293,12 @@ class ModuleSettings:
         self.status.set(f"Build complete. Review the module fields and save. Log at {log}")
         if result["changes"]:
             messagebox.showinfo("GitHub changes", result["changes"][-2800:], parent=self.window)
-        if rebuild and name:
+        if rebuild and name and key == prior_entrypoint:
             self.save()
 
     def choose_executable(self, executables):
         dialog = tk.Toplevel(self.window)
-        dialog.title("Choose ROS executable")
+        dialog.title("Choose ROS entrypoint")
         dialog.transient(self.window)
         panel = ttk.Frame(dialog, padding=12)
         panel.pack(fill="both", expand=True)
@@ -1014,7 +1314,7 @@ class ModuleSettings:
             selection = choice.get()
             dialog.destroy()
 
-        ttk.Button(panel, text="Use executable", command=use_selection).pack(anchor="e", pady=(8, 0))
+        ttk.Button(panel, text="Use entrypoint", command=use_selection).pack(anchor="e", pady=(8, 0))
         dialog.grab_set()
         self.window.wait_window(dialog)
         self.window.grab_set()

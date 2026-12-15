@@ -161,6 +161,9 @@ class PlannerActivity:
 
 
 class ManagedModules:
+    MAX_CONSECUTIVE_FAILURES = 4
+    STABLE_SECONDS = 120
+
     def __init__(self, entries, processes, start, stop):
         self.entries = tuple(entries)
         self.processes = processes
@@ -168,6 +171,10 @@ class ManagedModules:
         self.stop = stop
         self.errors = {}
         self.retry_at = {}
+        self.failures = {}
+        self.restart_count = {}
+        self.started_at = {}
+        self.last_error = {}
 
     def reconfigure(self, entries):
         entries = tuple(entries)
@@ -189,6 +196,8 @@ class ManagedModules:
                     self.stop(process)
                 self.retry_at.pop(name, None)
                 self.errors.pop(name, None)
+                self.failures.pop(name, None)
+                self.started_at.pop(name, None)
         self.entries = entries
 
     def reconcile(self, enabled):
@@ -200,12 +209,16 @@ class ManagedModules:
             if not enabled[name]:
                 self.errors.pop(name, None)
                 self.retry_at.pop(name, None)
+                self.failures.pop(name, None)
+                self.started_at.pop(name, None)
             elif proc is not None:
                 code = proc.poll()
                 if code is not None:
                     self.failed(name, f"Exited {code}; see {name}.log", now)
                 elif all(dep in healthy for dep in module.dependencies):
                     healthy.add(name)
+                    if now - self.started_at.get(name, now) >= self.STABLE_SECONDS:
+                        self.failures.pop(name, None)
 
         # Shut down processors before their input sources.
         for module in reversed(self.entries):
@@ -221,21 +234,33 @@ class ManagedModules:
                 continue
             try:
                 self.start(name, module.command())
-            except OSError as exc:
+            except (OSError, ValueError) as exc:
                 self.failed(name, f"Launch failed: {exc}", now)
                 continue
             healthy.add(name)
             self.errors.pop(name, None)
+            self.started_at[name] = now
 
     def failed(self, name, error, now):
-        self.errors[name] = error
-        self.retry_at[name] = now + 30
+        self.last_error[name] = error
+        self.restart_count[name] = self.restart_count.get(name, 0) + 1
+        failures = self.failures[name] = self.failures.get(name, 0) + 1
+        self.started_at.pop(name, None)
+        if failures >= self.MAX_CONSECUTIVE_FAILURES:
+            self.errors[name] = f"Crash loop: {error}. Turn Off and On to retry."
+            self.retry_at[name] = float('inf')
+        else:
+            self.errors[name] = f"{error}; retry {failures}/{self.MAX_CONSECUTIVE_FAILURES} in 30s"
+            self.retry_at[name] = now + 30
 
     def snapshot(self):
         return {
             module.name: {
                 "group": self.processes[module.name].pid if module.name in self.processes else None,
                 "error": self.errors.get(module.name),
+                "last_error": self.last_error.get(module.name),
+                "restart_count": self.restart_count.get(module.name, 0),
+                "consecutive_failures": self.failures.get(module.name, 0),
                 **({"path_topic": module.planner_topic} if module.planner_input_topic else {}),
             }
             for module in self.entries

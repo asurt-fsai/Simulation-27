@@ -89,6 +89,9 @@ class Module:
     controller_relay: bool = False
     input_parameters: tuple = ()
     input_topics: tuple = ()
+    imported: bool = False
+    entrypoint_kind: str = "executable"
+    dependency_profile: str = "default"
 
     @property
     def stock_id(self):
@@ -104,6 +107,19 @@ class Module:
 
     def command(self):
         arguments = self.arguments
+        auto_clock = self.imported and self.local and self.group.casefold() in (
+            "pathplanning", "path planning", "planning", "planner", "control")
+        explicit_clock = any(re.search(r"(?:^|:)use_sim_time:=", arg) for arg in arguments)
+        explicit_clock = explicit_clock or "use_sim_time" in dict(self.input_parameters)
+        if auto_clock and not explicit_clock:
+            # Defaults precede user arguments, including optional parameter files.
+            arguments = (("use_sim_time:=true",) if self.entrypoint_kind == "launch" else
+                         ("--ros-args", "-p", "use_sim_time:=true", "--")) + arguments
+        if self.entrypoint_kind == "launch":
+            # Launch descriptions configure their own nodes. CLI ROS node remaps cannot
+            # be passed to ros2 launch, particularly the mandatory drive relay remaps.
+            return ["bash", str(HERE / "module-entry.sh"), self.setup, self.binary,
+                    "@ros-launch", *arguments]
         remaps = dict(self.input_topics)
         environment = []
         if self.script and self.stock_id in ("control_fs26_simple", "control_fs26_adaptive"):
@@ -225,9 +241,20 @@ def definitions(sources=None, *, validate=False):
             continue
         base = shipped.get(settings.get("bundled_id", name))
         override = settings.get("binary")
+        imported = settings.get("github") or settings.get("zip")
+        manual = settings.get("manual_runtime")
+        if manual is not None and (imported or not isinstance(manual, dict)):
+            raise ValueError("Invalid manual module runtime; do not mix imported and manual builds.")
+        runtime = imported.get("runtime", {}) if isinstance(imported, dict) else (manual or {})
+        if not isinstance(runtime, dict):
+            raise ValueError("Invalid imported module runtime settings.")
+        entrypoint_kind = runtime.get("entrypoint_kind", "executable")
+        dependency_profile = runtime.get("dependency_profile", "default")
+        if entrypoint_kind not in ("executable", "launch") or dependency_profile not in ("default", "cpu", "gpu"):
+            raise ValueError("Invalid imported module entrypoint or dependency profile.")
         if override:
-            binary = local_path(override, "executable", validate)
-            if validate and not os.access(binary, os.X_OK):
+            binary = local_path(override, "launch file" if entrypoint_kind == "launch" else "executable", validate)
+            if validate and entrypoint_kind == "executable" and not os.access(binary, os.X_OK):
                 raise ValueError(f"File is not executable: {binary}")
         elif base:
             binary = base.binary
@@ -235,6 +262,10 @@ def definitions(sources=None, *, validate=False):
             raise ValueError("Choose a local executable for the custom module.")
         setup = settings.get("setup", "")
         setup = local_path(setup, "ROS setup script", validate) if setup else ""
+        if manual:
+            if not override or runtime.get("binary") != binary or runtime.get("base_setup", "") != setup:
+                raise ValueError("The selected executable/setup does not match its private runtime. Review dependencies again.")
+            setup = local_path(runtime.get("setup", ""), "private runtime setup", validate)
         edited = settings.get("edited", False) or base is None
         if edited:
             label, group, topic = (settings[key].strip() for key in ("label", "group", "topic"))
@@ -266,13 +297,24 @@ def definitions(sources=None, *, validate=False):
             raise ValueError("Modules need a name, a group, and an absolute ROS topic when specified.")
         if not topic and not drive_topic:
             raise ValueError("Enter the module's ROS topic or its controller command output.")
-        standalone = settings.get("github") or settings.get("standalone")
+        standalone = imported or settings.get("standalone")
         arguments = settings.get("arguments", []) if edited or standalone else []
         if not isinstance(arguments, list) or not all(isinstance(arg, str) for arg in arguments):
             raise ValueError("Module arguments must be a list of strings.")
         script = base.script if base and not standalone else None
         parameters, inputs = module_inputs.selections(dict(settings, topic=topic, group=group, drive_topic=drive_topic),
                                                      base.name if base else None)
+        if entrypoint_kind == "launch":
+            launch_suffixes = (".launch.py", "_launch.py", ".launch.xml", "_launch.xml",
+                               ".launch.yaml", "_launch.yaml", ".launch.yml", "_launch.yml")
+            if not override or not setup or not binary.endswith(launch_suffixes):
+                raise ValueError("Choose an installed ROS launch file with its workspace setup script.")
+            if drive_topic or (base and base.drives_vehicle) or group.casefold() == "control":
+                raise ValueError("Controller imports require an executable so drive safety remaps can be applied.")
+            if parameters or inputs or any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*:=.*", arg) for arg in arguments):
+                raise ValueError("Launch imports require launch arguments (name:=value), without node remaps or input modes.")
+            if group.casefold() in ("pathplanning", "path planning", "planning", "planner") and runtime.get("launch_sim_time") is not True:
+                raise ValueError("Planner launch files must declare and forward the use_sim_time launch argument.")
         if base and base.name == "zed2i" and (model := settings.get("yolo_model_path")):
             parameters = dict(parameters, yolo_model_path=local_path(model, "ONNX model", validate=False))
         modules[name] = Module(name, binary, script, topic, ",".join(depends) or "-",
@@ -280,7 +322,9 @@ def definitions(sources=None, *, validate=False):
                                setup, bool(override), tuple(arguments), settings.get("revision", 0),
                                bundled_id=base.name if base and name != base.name else "",
                                drive_topic=drive_topic, planner_input_topic=planner_input,
-                               input_parameters=tuple(sorted(parameters.items())), input_topics=tuple(sorted(inputs.items())))
+                               input_parameters=tuple(sorted(parameters.items())), input_topics=tuple(sorted(inputs.items())),
+                               imported=bool(imported or settings.get("manual_custom")), entrypoint_kind=entrypoint_kind,
+                               dependency_profile=dependency_profile)
         hidden.discard(name)
     producers = {module.topic: module.name for module in modules.values() if module.topic}
     for name, module in modules.items():
@@ -420,6 +464,8 @@ def select_developer_build(name, install, *, package=None, source=""):
     parent, executable = Path(binary).parts[-2:]
     package = package or parent
     sources = existing.copy()
+    if settings.get("manual_runtime"):
+        raise ValueError(f"A new build exists at {install}, but the current private dependency runtime belongs to the previous executable. Use Update module to select the new executable and review dependencies; the previous registration is unchanged.")
     sources[name] = dict(existing.get(name, {}), **{
         "binary": str(install / package / "lib" / package / executable),
         "setup": str(install / "local_setup.bash"),
@@ -691,6 +737,9 @@ def live_states(session=None):
         }
         if path_topic:
             item["path_topic"] = path_topic
+        if module.imported:
+            item["runtime"] = {"entrypoint": module.binary, "entrypoint_kind": module.entrypoint_kind,
+                               "setup": module.setup, "dependency_profile": module.dependency_profile}
         output.append(item)
         status_by_id[module.name] = item
     return {"carla_listening": ready, "session": session, "modules": output}

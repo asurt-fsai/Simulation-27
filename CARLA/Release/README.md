@@ -20,6 +20,8 @@ If a CUDA-capable NVIDIA GPU is available, the installer downloads a pinned CUDA
 
 GPU inference requires a working NVIDIA host driver. Use the Windows NVIDIA driver for Ubuntu under WSL2 and the Ubuntu NVIDIA driver for native Ubuntu. If an NVIDIA GPU is detected but CUDA is unavailable, ASURT caches the pinned GPU runtime for recovery and verifies both CPU models before activating the release. If staging the optional runtime fails, the CPU installation can still finish. ASURT verifies both GPU models before enabling CUDA. [NVIDIA CUDA on WSL](https://docs.nvidia.com/cuda/wsl-user-guide/index.html) · [Ubuntu NVIDIA driver troubleshooting](https://ubuntu.com/server/docs/how-to/graphics/install-nvidia-drivers/)
 
+The full ASURT installer also prepares a separate, release-owned PyTorch 2.7.1 CPU runtime, plus CUDA 12.8 PyTorch when the host GPU can run the pinned configuration. The installer downloads official wheels into its reusable cache and verifies a small LSTM inference before marking each runtime available. A failed optional GPU installation falls back to the verified CPU runtime. These libraries are not installed into the operating system's Python packages, the ROS underlay, or the stock ONNX Runtime environment. Custom module runtimes can use the bundled Torch as a fallback; explicitly selected private dependencies take precedence. To retry a failed GPU runtime download, rerun the installer with the simulator stopped.
+
 System Manager checks for CUDA again when it checks for updates after a CPU
 installation. When CUDA becomes available, it offers to run the installer
 and enable GPU inference even on the current release.
@@ -40,6 +42,46 @@ Mission and controller modules remain opt-in. Use **ASURT CARLA System Manager**
 **Trackdraw** opens from System Manager with the simulator stopped. **Track Importer** and **Weather Editor** become available when the driving session is ready. A failed optional sensor or perception module is reported in System Manager while the driving session stays available. The packaged launcher uses Ubuntu's matching NumPy, OpenCV, SciPy, and ROS libraries even if the caller has a separate Python environment.
 
 Use **System Manager → Tools → ROS Bags** to record selected live topics into one bag or replay an existing bag with RViz. The tool opens a visible console for recorder and player output. Compressed SQLite bags are expanded into temporary disk or RAM storage for replay. See the [autonomous ROS topic reference](../Tools/RViz/ROS_TOPICS.md) for the active sensor-to-control streams and recording choices.
+
+### Run metrics, lap history and export
+
+The driving HUD and System Manager read the same passive run observer. The
+HUD shows completed laps, current/last/best lap time, unique physical cones
+hit, total collision events, run duration, distance, and maximum/average
+speed. Open **Run history** in System Manager to inspect the complete current
+run status, including the completed lap records and telemetry availability.
+
+- Run duration is simulation time, not wall time. Distance is the observed
+  planar travelled path; average speed is distance divided by valid observed
+  simulation time, including stopped time. Maximum speed is the maximum
+  sampled vehicle velocity magnitude. Missing observations and teleport
+  jumps are excluded from distance and mark motion metrics as partial.
+- Total collision events count distinct actor/timestamp reports from the
+  existing bridge collision sensor (including non-cones). Repeated contact
+  on different simulation frames is counted as separate events. Unique cones
+  hit counts each importer-owned physical cone once per run; virtual
+  FakeMAP/FakeSLAM ghosts cannot count. An unavailable reading is not zero.
+  Events exactly at a run-reset boundary may be conservatively excluded.
+- **New run** resets the statistics without moving the car or changing its
+  controls. A new track/placement generation also resets them. Place the car
+  at the track start before timing laps: a new run away from the valid start
+  gate can still collect motion/collision statistics, but lap timing requires
+  a fresh valid placement. The first lap starts when motion begins, and
+  later laps are timed between valid forward gate crossings.
+- In **Run history**, choose **Export lap history CSV** and select a
+  destination. This exports completed lap number, lap duration (seconds),
+  and completion simulation timestamp (seconds), not a full trajectory or
+  a complete run telemetry recording. Each run has its own CSV in the
+  session log; starting another run does not overwrite earlier CSVs.
+
+For integrations, the existing session-local `lap-status.json` and
+`/sim/feedback/lap_status` JSON carry the same flat status fields.
+Check `available` for lap validity, `run_available` and `motion_complete`
+for motion statistics, and `collision_events_available` /
+`cone_hits_available` for contact counters. The status includes `run_id`,
+`reset_id`, `lap_history`, and `lap_history_csv`; the CSV is updated
+atomically on completed laps. The observer never advances CARLA ticks or
+publishes a driving command.
 
 Use **System Manager → Module Settings → Check for updates** to check the selected channel from an open System Manager. Updates are installed after you accept the prompt.
 System Manager distinguishes a new release, optional maps, and CUDA recovery. The installer names the release it is preparing and confirms when it becomes active. It reuses matching downloads and applies the selected release's workspace update.
@@ -94,6 +136,8 @@ Tool keys include `track`, `weather`, `trackdraw`, `manager`, `map-packs`, `ros-
   **Build** to compile from that folder. The supervisor switches that module and restarts any active
   dependent modules. Select **Use bundled build** to switch back.
 - Choose **Add module** or **Update module**, then choose **Manually**, **GitHub link**, or **ZIP file**. Manual registration accepts an already-built executable under `install/<package>/lib/<package>/` and its `install/local_setup.bash`. Manual updates let you edit the ID, name, group, topics, dependencies, and launch arguments.
+- Custom module runtimes have their own Python environment. Review the runtime profile, source, build, setup script, requirements and log under Module Settings. For an externally built manual executable, select its source directory if automatic discovery cannot find it. Review declared dependencies and discovered import hints before installing; an import name alone is not a reliable PyPI package name. The installer never guesses a package to download from an unrecognized Python import. Keep the existing working module selected until the replacement environment passes validation. Manual executable files remain owned by the external build; use ZIP or GitHub imports for ASURT-managed builds and source snapshots.
+- Imported executable planners default to simulation time unless launch arguments or parameters explicitly override it. A supported ROS launch file can be selected when its launch contract forwards simulation time. Drive controllers use executable entrypoints so the required command/reference remaps remain under supervision. Use **Inspect ROS and logs** on a System Manager module card to sample actual topic rates, types, publishers, message frames, timestamp rewinds, planner diagnostics and the current supervisor log. Use **ROS terminal** to inspect the active session's domain. Reception rates use monotonic time, independently of the stamped simulation time.
 - A GitHub import fetches the revision and its submodules, installs dependencies declared in `package.xml` with rosdep, and builds ROS 2 Humble packages with colcon under **Modules → GitHub**. If system packages need administrator access, the importer opens a terminal for the password prompt. A repository or package can also supply a `requirements.txt` for Python dependencies installed alongside that build.
 - A ZIP import extracts ROS 2 source under **Modules → ZIP** and runs the same dependency installation and build. Include any required submodule files in the archive. On Windows, the picker opens under `/mnt/c/Users` when the C drive is available in WSL. Review the module fields and choose **Save**. Use **Build** to rebuild the extracted source or **Update module → ZIP file** to import a new archive.
 - When an imported package declares `eufs_msgs`, the importer uses the copy in the selected source or ROS environment if present. Otherwise it downloads and verifies the pinned EUFS source and builds the message package in the same overlay.

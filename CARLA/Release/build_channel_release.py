@@ -199,12 +199,13 @@ def main():
             raise ValueError("The Team MPC registry requires its built package.")
         launchers = builder.REPOSITORY / "CARLA/Simulator/Launchers"
         builder.adapt_launchers(launchers, overlay)
+        builder.copy(builder.HERE / "torch-runtime.json", overlay / "bin/torch-runtime.json")
         builder.stage_fs26(overlay)
         for name in ("Install-ASURT.sh", "Install-ASURT.ps1"):
             builder.copy(args.output / name, overlay / "bin" / name)
         builder.copy(builder.REPOSITORY / "ROS_TOPICS.md", overlay / "tools/RViz/ROS_TOPIC_OVERVIEW.md")
         builder.relocate(overlay, builder.REPOSITORY)
-        patched_startup = tuple(path for path in ("bin/inference.py", builder.BRIDGE_EXECUTABLE.as_posix(),
+        patched_startup = tuple(path for path in ("bin/inference.py", "bin/torch-runtime.json", builder.BRIDGE_EXECUTABLE.as_posix(),
                                 "libexec/asurt-mpc/lib/mpc_controller/mpc_controller_node",
                                 "libexec/asurt-mpc/share/mpc_controller/config/cost.json",
                                 "tools/RViz/mpc_tuning.py", "tools/RViz/mpc_tuning_panel.py",

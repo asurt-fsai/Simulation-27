@@ -17,6 +17,8 @@ python3-rosdep
 python3-vcstool
 python3-setuptools
 python3-pip
+python3-venv
+python3-tomli
 python3-pcl
 python3-numpy
 python3-packaging
