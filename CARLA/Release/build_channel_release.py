@@ -97,6 +97,21 @@ def copy_changed_files(reference, overlay, bridge_binary=None):
                     and path.name.startswith("test_") and path.suffix == ".py"):
                 builder.copy(builder.REPOSITORY / path, overlay / builder.PERCEPTION / path.relative_to("CARLA/Modules/Perception"))
                 continue
+        if path.as_posix() == "CARLA/Modules/SLAM/Launch/run_fake_slam.sh" and status in ("A", "M"):
+            builder.copy(builder.REPOSITORY / path, overlay / "Simulation/Systems/SLAM/Launch" / path.name)
+            continue
+        if path.as_posix() == "CARLA/Simulator/Bridge/scripts/spawn_asurt_hero.py" and status in ("A", "M"):
+            builder.copy(builder.REPOSITORY / path, overlay / builder.BRIDGE / "scripts" / path.name)
+            continue
+        if path.as_posix() == "CARLA/Modules/SLAM/Modules/FakeSLAM/asurt_fake_slam/asurt_fake_slam/node.py" and status in ("A", "M"):
+            slam = PurePosixPath("Simulation/Systems/SLAM")
+            package = "asurt_fake_slam"
+            workspace = slam / "Workspace/slam_integration"
+            for target in (slam / path.relative_to("CARLA/Modules/SLAM"),
+                           workspace / "src" / package / package / path.name,
+                           workspace / "install" / package / "lib/python3.10/site-packages" / package / path.name):
+                builder.copy(builder.REPOSITORY / path, overlay / target)
+            continue
         if path.parts[:2] == ("CARLA", "Modules") or path.parts[:3] == ("CARLA", "Simulator", "Bridge"):
             raise ValueError(f"{name} requires updated compiled ROS overlays from a full release build.")
         if path.parts[:2] in (("CARLA", "Tools"), ("CARLA", "Assets")):

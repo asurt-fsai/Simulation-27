@@ -3,9 +3,26 @@
 
 import argparse
 import time
+import os
+import sys
+from pathlib import Path
 
 import carla
 import yaml
+
+
+def spawn_noise_settings():
+    # Resolve release-owned settings before any editable workspace fallback.
+    root = Path(os.environ.get("ASURT_ROOT", Path(__file__).resolve().parent))
+    candidates = [root / "libexec/asurt-stock-tools/RViz", root / "tools/RViz"]
+    for parent in Path(__file__).resolve().parents:
+        candidates.extend((parent / "Tools/RViz", parent / "tools/RViz", parent / "RViz"))
+    for directory in candidates:
+        if (directory / "slam_settings.py").is_file():
+            sys.path.insert(0, str(directory))
+            from slam_settings import read_sim_settings, perturb_spawn
+            return read_sim_settings(), perturb_spawn
+    raise RuntimeError("Missing ASURT simulation settings helper; repair the installation.")
 
 
 def load_config(path):
@@ -16,6 +33,7 @@ def load_config(path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
+    parser.add_argument("--exact-start", action="store_true", help="Temporary spawn before track placement")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -73,6 +91,9 @@ def main():
             index = int(wcfg.get("spawn_point_index", 0))
             transform = spawn_points[index if 0 <= index < len(spawn_points) else 0]
 
+        if not args.exact_start:
+            settings, perturb = spawn_noise_settings()
+            transform = perturb(transform, carla, settings)
         hero = world.try_spawn_actor(blueprint, transform)
         if hero is None:
             raise RuntimeError(f"failed to spawn {blueprint_id} at {transform}")

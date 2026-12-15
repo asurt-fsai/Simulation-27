@@ -22,7 +22,7 @@ from rclpy.signals import SignalHandlerOptions
 from std_msgs.msg import String
 from visualization_msgs.msg import Marker, MarkerArray
 import yaml
-from slam_settings import read_settings
+from slam_settings import read_sim_settings, cone_faults
 
 
 COLORS = {
@@ -143,6 +143,9 @@ class CourseMap(Node):
         self.seed = getrandbits(64)
         self.owned = {}
         self.mapped = {}
+        self.course = {}
+        self.ghost_seen = {}
+        self.missing, self.ghost_candidates, self.sigma = set(), {}, 0.0
         self.hero_id = None
         self.metadata_refresh = 0.
         self.map_pub = self.create_publisher(LandmarkArray, "/map/global_cones", 10)
@@ -165,6 +168,20 @@ class CourseMap(Node):
                 continue
             yield from document["actors"]
 
+    def refresh_faults(self):
+        try:
+            settings = read_sim_settings()
+            self.sigma = settings[self.mode]
+            missing_pct = settings[self.mode + "_missing_pct"]
+            ghost_pct = settings[self.mode + "_ghost_pct"]
+            self.settings_error = None
+        except (OSError, ValueError) as error:
+            if str(error) != self.settings_error:
+                self.get_logger().warning(f"Ignoring invalid cone noise settings: {error}")
+            self.settings_error = str(error)
+            self.sigma = missing_pct = ghost_pct = 0.0
+        self.missing, self.ghost_candidates = cone_faults(self.course, missing_pct, ghost_pct, self.seed)
+
     def refresh(self):
         try:
             world = self.client.get_world()
@@ -181,6 +198,8 @@ class CourseMap(Node):
                 self.last_frame = None
                 self.legacy_poses.clear()
                 self.mapped.clear()
+                self.course.clear()
+                self.ghost_seen.clear()
                 self.seed = getrandbits(64)
                 self.metadata_refresh = 0.
             if self.observations:
@@ -188,7 +207,8 @@ class CourseMap(Node):
                 heartbeat = now >= self.metadata_refresh
                 if heartbeat:
                     actors = world.get_actors()
-                    records = self.owned_records(self.world_info[1])
+                    records = list(self.owned_records(self.world_info[1]))
+                    self.course = placed_landmarks(records, {actor.id: actor for actor in actors}, self.legacy_poses)
                     self.owned = {record["id"]: record for record, _ in
                                   verified_records(records, {actor.id: actor for actor in actors})}
                     self.hero_id = next((actor.id for actor in actors.filter("vehicle.*")
@@ -199,7 +219,14 @@ class CourseMap(Node):
                 hero = snapshot.find(self.hero_id) if self.hero_id is not None else None
                 pose = hero.get_transform() if hero is not None else None
                 mapped = update_observations(self.owned, snapshot, pose, self.mapped)
-                should_publish = heartbeat or mapped != self.mapped or self.last_error is not None
+                if heartbeat:
+                    self.refresh_faults()
+                ghost_seen = {key: point for key, point in self.ghost_seen.items()
+                              if self.ghost_candidates.get(key) == point}
+                ghost_seen.update(visible_landmarks(self.ghost_candidates, pose))
+                should_publish = (heartbeat or mapped != self.mapped or ghost_seen != self.ghost_seen
+                                  or self.last_error is not None)
+                self.ghost_seen = ghost_seen
                 self.mapped = mapped
                 landmarks = ({actor_id: observation[1] for actor_id, observation in mapped.items()}
                              if should_publish else None)
@@ -207,6 +234,8 @@ class CourseMap(Node):
                 records = list(self.owned_records(self.world_info[1]))
                 live = {actor.id: actor for actor in world.get_actors()} if records else {}
                 landmarks = placed_landmarks(records, live, self.legacy_poses)
+                self.course = landmarks
+                self.refresh_faults()
             if frame != self.last_frame:
                 self.frames += 1
             self.last_frame = frame
@@ -219,21 +248,16 @@ class CourseMap(Node):
         self.last_error = None
         if landmarks is None:
             return
-        try:
-            sigma = read_settings()[self.mode]
-            self.settings_error = None
-        except (OSError, ValueError) as error:
-            if str(error) != self.settings_error:
-                self.get_logger().warning(f"Ignoring invalid cone noise settings: {error}")
-            self.settings_error = str(error)
-            sigma = 0.0
         if self.observations:
             state = "mapping cones" if landmarks else "looking for cones ahead"
             if hero is None:
                 state = "waiting for hero"
         else:
             state = "imported course" if landmarks else "waiting for imported cones"
-        self.publish(noisy_landmarks(landmarks, sigma, self.seed), state)
+        ghosts = self.ghost_seen if self.observations else self.ghost_candidates
+        corrupted = {key: point for key, point in landmarks.items() if key not in self.missing}
+        corrupted.update(ghosts)
+        self.publish(noisy_landmarks(corrupted, self.sigma, self.seed), state)
 
     def publish(self, landmarks, state):
         cones = LandmarkArray()
