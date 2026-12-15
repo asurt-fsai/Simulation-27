@@ -281,7 +281,15 @@ class ModuleRuntimeImportTests(unittest.TestCase):
 
     @unittest.skipIf(os.name == 'nt' or not Path('/usr/bin/python3').is_file(), 'Ubuntu runtime fixture')
     def test_actual_venv_wheel_install_execution_fingerprint_and_save_gate(self):
-        from module_settings import ModuleSettings
+        # The save-gate test uses a mock form and never creates a Tk window.
+        # Headless release runners need not have the desktop toolkit installed.
+        try:
+            from module_settings import ModuleSettings
+        except ModuleNotFoundError as error:
+            if error.name != 'tkinter':
+                raise
+            with patch.dict(sys.modules, {'tkinter': MagicMock()}):
+                from module_settings import ModuleSettings
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / 'external'
