@@ -53,7 +53,7 @@ done
 [[ $(id -u) != 0 ]] || die 'Run the installer as your desktop user.'
 [[ $jobs =~ ^[1-9][0-9]*$ ]] || die '--jobs must be a positive integer.'
 [[ -z $extra_env || $skip_dependencies == true ]] || die '--runtime-env requires --skip-dependencies.'
-for utility in realpath mktemp tar sha256sum; do
+for utility in realpath mktemp tar sha256sum flock; do
     command -v "$utility" >/dev/null || die "Missing host utility: $utility"
 done
 prefix=$(realpath -m -- "$prefix")
@@ -215,8 +215,11 @@ if [[ $use_container == true ]]; then
     if [[ $skip_dependencies == true ]]; then inner+=(--skip-dependencies); fi
     if [[ -n $extra_env ]]; then inner+=(--runtime-env "$extra_env"); fi
     distrobox-enter --name "$container" --no-tty --no-workdir -- env ASURT_GAZEBO_INSTALL_TAG="$release_tag" bash "$shared_source/Install-ASURT-Gazebo.sh" "${inner[@]}"
+    exec 9>>"$prefix/.install.lock"
+    flock 9
     install_launcher distrobox "$engine"
     if [[ $shortcuts == true ]]; then desktop_install; fi
+    python3 "$source_root/packaging/prune-installations.py" "$prefix"
     printf 'ASURT Gazebo installed in Distrobox %s. Run %s/bin/asurt-gazebo --check to verify.\n' "$container" "$prefix"
     exit
 fi
@@ -257,7 +260,7 @@ done
 [[ -r /opt/ros/humble/setup.bash ]] || die 'ROS 2 Humble setup is missing in the Ubuntu 22.04 runtime.'
 
 mkdir -p "$prefix/releases" "$prefix/bin"
-exec 9>"$prefix/.install.lock"
+exec 9>>"$prefix/.install.lock"
 flock 9
 mkdir -p "$prefix/workspace"
 
@@ -308,5 +311,6 @@ generation=
 if [[ $inside == false ]]; then
     install_launcher native
     if [[ $shortcuts == true ]]; then desktop_install; fi
+    python3 "$source_root/packaging/prune-installations.py" "$prefix"
 fi
 printf 'ASURT Gazebo ready at %s.\n' "$prefix"

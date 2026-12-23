@@ -57,6 +57,7 @@ jobs:
           sha256sum --check "$RUNNER_TEMP/local-settings.sha256"
           launcher="$RUNNER_TEMP/asurt-gazebo/bin/asurt-gazebo"
           "$launcher" --exec python3 Gazebo/fsai_sim_tests/check_standalone.py
+          python3 Gazebo/fsai_sim_tests/check_install_cleanup.py
           sudo apt-get --no-remove install -y xvfb xauth
       - name: Exercise Gazebo driving on an isolated ROS domain
         run: |

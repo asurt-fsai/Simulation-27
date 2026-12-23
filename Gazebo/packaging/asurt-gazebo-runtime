@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -eo pipefail
 generation=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+exec 6>>"$generation/.in-use"
+flock -s 6
 prefix=$(dirname "$(dirname "$generation")")
 source "$generation/runtime.conf"
 export ASURT_GAZEBO_LAUNCHER="$prefix/bin/asurt-gazebo"

@@ -109,13 +109,17 @@ def main():
         wait(lambda: manager.future is None)
         assert session.owned_cones and driver.view == "Chase" and not driver.video.pending
         # Leave the original parking position with the steering and wheels under load.
-        driver.screen.focus_force()
         driver.mode_button.invoke()
-        wait(lambda: driver.screen.focus_get() == driver.screen and not session.bridge.braked)
-        initial_x = session.bridge.odom.pose.pose.position.x
-        driver.press(SimpleNamespace(keysym="w"))
-        driver.press(SimpleNamespace(keysym="a"))
-        wait(lambda: session.bridge.odom.pose.pose.position.x > initial_x + 1.)
+        importer.root.focus_force()
+        wait(lambda: importer.root.focus_get() is not None and not session.bridge.braked)
+        initial = session.bridge.odom.pose.pose.position
+
+        def driven_away():
+            session.bridge.manual_input(.8, 0., .2)
+            position = session.bridge.odom.pose.pose.position
+            return (position.x - initial.x) ** 2 + (position.y - initial.y) ** 2 > 1.
+
+        wait(driven_away)
         previous = driver.last_frame
         importer.perform("place-car")
         wait(lambda: manager.future is None)

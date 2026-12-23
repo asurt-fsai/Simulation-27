@@ -13,9 +13,16 @@ case "${1:-}" in
         exec python3 "$prefix/bin/update-gazebo.py" "$action" "$prefix" "$@" -- "${gazebo_install_args[@]}"
         ;;
 esac
+exec 8>>"$prefix/.install.lock"
+flock -s 8
+generation=$(cd "$prefix/current" && pwd -P)
+exec 7>>"$generation/.in-use"
+flock -s 7
+flock -u 8
+exec 8>&-
 if [[ $gazebo_mode == distrobox ]]; then
     export DBX_CONTAINER_MANAGER="$gazebo_engine"
     export PATH="$prefix/container-tools/bin:$PATH"
-    exec distrobox-enter --name "$gazebo_container" --no-tty --no-workdir -- env ASURT_GAZEBO_IN_DISTROBOX=1 "$prefix/current/asurt-gazebo-runtime" "$@"
+    exec distrobox-enter --name "$gazebo_container" --no-tty --no-workdir -- env ASURT_GAZEBO_IN_DISTROBOX=1 "$generation/asurt-gazebo-runtime" "$@"
 fi
-exec "$prefix/current/asurt-gazebo-runtime" "$@"
+exec "$generation/asurt-gazebo-runtime" "$@"

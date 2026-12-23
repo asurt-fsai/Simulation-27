@@ -48,6 +48,10 @@ explicitly selected for a local module stays in use until you change it. Edits t
 module settings that retain the bundled command follow the next bundled build.
 Use **Use bundled build** to remove a local override. Existing running sessions
 continue to use the application generation they opened with.
+After validation and activation, the installer removes superseded generations
+that are idle and unreferenced by local overrides. Active generations are kept
+until a subsequent install can remove them. Workspace files, recordings, and
+local settings are stored separately.
 
 ## Run from source
 
