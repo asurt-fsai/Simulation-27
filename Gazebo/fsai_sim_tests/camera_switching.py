@@ -65,33 +65,44 @@ def main():
         assert len({results[name] for name in VIEWS}) == len(VIEWS)
 
         importer = TrackImporter(tk.Toplevel(root), manager)
-        previous = driver.last_frame
-        previous_hud = driver.last_hud_at
         dialog = f"{importer.root}.__tk_filedialog"
         picker_focus = []
 
         def select_track():
+            if not root.tk.call("winfo", "exists", dialog):
+                root.after(30, select_track)
+                return
             entry = root.tk.call("set", "::tk::dialog::file::__tk_filedialog(ent)")
             root.tk.call("focus", "-force", entry)
+            previous = driver.last_frame
+            previous_hud = driver.last_hud_at
 
-            def submit():
-                picker_focus.append(str(root.tk.call("focus", "-displayof", driver.screen)))
+            def submit_after_update():
+                if not root.tk.call("winfo", "exists", dialog):
+                    return
+                focus = str(root.tk.call("focus", "-displayof", driver.screen))
+                if (not focus.startswith(dialog + ".") or driver.last_frame is previous
+                        or driver.last_hud_at <= previous_hud):
+                    root.after(30, submit_after_update)
+                    return
+                picker_focus.append(focus)
                 root.tk.call(entry, "delete", 0, "end")
                 root.tk.call(entry, "insert", 0, str(args.track.resolve()))
                 root.tk.call("::tk::dialog::file::ActivateEnt", dialog)
 
-            root.after(250, submit)
+            root.after(30, submit_after_update)
 
-        root.after(50, select_track)
-        cancel_picker = root.after(5000, lambda: root.tk.call("::tk::dialog::file::CancelCmd", dialog))
+        start_picker = root.after(50, select_track)
+        cancel_picker = root.after(8000, lambda: root.tk.call("::tk::dialog::file::CancelCmd", dialog))
         try:
             importer.choose_file()
         finally:
+            root.after_cancel(start_picker)
             root.after_cancel(cancel_picker)
         if errors:
             raise errors[0]
-        assert picker_focus and picker_focus[0].startswith(dialog + ".")
-        assert importer.cones and driver.last_frame is not previous and driver.last_hud_at > previous_hud
+        assert picker_focus, "No new frame and HUD update arrived while the file picker had focus."
+        assert importer.cones, importer.feedback.get()
         results["frames and HUD updated while the native file picker had focus"] = True
         importer.ox.set("-85")
         importer.perform("spawn")
