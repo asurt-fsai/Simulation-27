@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import time
 
 GENERATION = re.compile(r"(gazebo-(?:v[0-9]+\.[0-9]+\.[0-9]+|testing-[0-9]+))\.[A-Za-z0-9]{8}")
 LEGACY_STACK = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+-flat-[a-f0-9]{16}")
@@ -74,21 +75,31 @@ def prune(prefix, config):
     installed = list(installed_generations(prefix))
     if current not in installed:
         raise ValueError("The current Gazebo generation could not be verified.")
-    processes, settings = active_references(), local_references(config)
-    remaining = []
-    for generation in installed:
-        if generation == current or referenced(generation, processes, settings):
-            remaining.append(generation)
-            continue
-        lock = generation / ".in-use"
-        with lock.open("a") as stream:
-            try:
-                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                remaining.append(generation)
+    settings = local_references(config)
+    remaining = [generation for generation in installed if generation == current or referenced(generation, (), settings)]
+    pending = [generation for generation in installed if generation not in remaining]
+    deadline = time.monotonic() + 2.
+    while pending:
+        processes = active_references()
+        still_active = []
+        for generation in pending:
+            if referenced(generation, processes, ""):
+                still_active.append(generation)
                 continue
-            shutil.rmtree(generation)
-        print(f"Removed old Gazebo installation {generation.name}.")
+            with (generation / ".in-use").open("a") as stream:
+                try:
+                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    still_active.append(generation)
+                    continue
+                shutil.rmtree(generation)
+            print(f"Removed old Gazebo installation {generation.name}.")
+        if not still_active or time.monotonic() >= deadline:
+            remaining.extend(still_active)
+            break
+        # Closing clients can release the update lease just before they exit.
+        pending = still_active
+        time.sleep(.15)
 
     modules = prefix / "modules"
     if (not modules.is_dir() or modules.is_symlink()
@@ -97,7 +108,7 @@ def prune(prefix, config):
     stacks = [path for path in modules.iterdir()
               if LEGACY_STACK.fullmatch(path.name) and not path.is_symlink()
               and (path / ".gazebo-stack-ready").is_file()]
-    if not stacks or any(referenced(path, processes, settings) for path in stacks):
+    if not stacks or any(referenced(path, active_references(), settings) for path in stacks):
         return
     for path in stacks:
         shutil.rmtree(path)

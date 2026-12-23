@@ -31,6 +31,7 @@ def main():
         active = generation("OLD00002")
         pinned = generation("OLD00003")
         local = generation("OLD00004")
+        closing = generation("OLD00005")
         unrelated = prefix / "releases" / "keep"
         unrelated.mkdir()
         (prefix / "current").symlink_to(current)
@@ -46,7 +47,9 @@ def main():
             fcntl.flock(lease, fcntl.LOCK_SH)
             process = subprocess.Popen(["sleep", "30"], env=dict(env, ASURT_GZ_PLUGIN_DIR=str(pinned / "lib")))
             try:
-                subprocess.run([sys.executable, str(PRUNE), str(prefix)], env=env, check=True)
+                with subprocess.Popen(["sleep", ".5"], env=dict(env, ASURT_GZ_PLUGIN_DIR=str(closing / "lib"))):
+                    subprocess.run([sys.executable, str(PRUNE), str(prefix)], env=env, check=True)
+                assert not closing.exists()
                 assert not stale.exists()
                 assert all(path.exists() for path in (current, active, pinned, local, unrelated, stack, settings))
             finally:
