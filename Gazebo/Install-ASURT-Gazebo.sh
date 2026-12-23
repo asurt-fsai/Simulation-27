@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-release_tag='gazebo-v0.1.10'
+release_tag='gazebo-v0.1.11'
 release_tag=${ASURT_GAZEBO_INSTALL_TAG:-$release_tag}
 [[ $release_tag =~ ^gazebo-(v[0-9]+[.][0-9]+[.][0-9]+|testing-[0-9]+)$ ]] || exit 2
 release_url="https://github.com/asurt-fsai/Simulation-27/releases/download/$release_tag"

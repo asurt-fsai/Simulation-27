@@ -1,5 +1,7 @@
 """Run the installed ASURT stereo detector on Gazebo's ROS image streams."""
 from array import array
+from collections import deque
+from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 import argparse
 import math
@@ -8,7 +10,7 @@ import time
 import cv2
 import numpy as np
 import rclpy
-from asurt_zed2i_sim.detection import CONE_LABEL_IDS, detect_stereo, draw_overlay
+from asurt_zed2i_sim.detection import CONE_LABEL_IDS, detect_stereo
 from asurt_zed2i_sim.legacy_motion import LegacyMotion
 from asurt_zed2i_sim.optics import ADSDV_MOUNT_PITCH_DEG, Calibration
 from asurt_zed2i_sim.stereo_sync import StereoSynchronizer
@@ -16,7 +18,7 @@ from asurt_zed2i_sim.tracking import ConeTracker
 from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import QoSProfile, qos_profile_sensor_data
 from rclpy.utilities import remove_ros_args
 from sensor_msgs.msg import Image
 from std_msgs.msg import Header
@@ -69,6 +71,53 @@ def cone_markers(cones, header):
     return result
 
 
+def draw_overlay(image, cones):
+    overlay = image.copy()
+    height, width = overlay.shape[:2]
+    labels = []
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    for cone in sorted(cones, key=lambda item: item.x):
+        x, y, w, h = cone.box
+        color = tuple(round(value * 255.) for value in reversed(COLORS[cone.color]))
+        cv2.rectangle(overlay, (x, y), (x + w, y + h), color, 1)
+        text = f"{cone.x:.1f} m"
+        (text_w, text_h), descent = cv2.getTextSize(text, font, .35, 1)
+        u = max(0, min(x, width - text_w - 4))
+        for v in (y - 3, y + h + text_h + 5):
+            left, top, right, bottom = u, v - text_h - 2, u + text_w + 4, v + descent
+            if top < 0 or bottom >= height:
+                continue
+            if any(left < r and right > l and top < b and bottom > t for l, t, r, b in labels):
+                continue
+            labels.append((left, top, right, bottom))
+            cv2.rectangle(overlay, (left, top), (right, bottom), (24, 24, 24), cv2.FILLED)
+            cv2.putText(overlay, text, (u + 2, v), font, .35, color, 1, cv2.LINE_AA)
+            break
+    return overlay
+
+
+def ground_range(cone, calibration, up, height):
+    """Refine a stereo-confirmed detection against the flat course surface."""
+    x, y, w, h = cone.box
+    if h < 7 or x <= 0 or x + w >= calibration.width or y + h >= calibration.height:
+        return cone
+    eye = calibration.eye_in_base_link("left")
+    ray_base = calibration.point_from_depth(x + w / 2., y + h - .5, 1.)
+    incidence = sum(axis * (tip - origin) for axis, tip, origin in zip(up, ray_base, eye))
+    if incidence >= -.02:
+        return cone
+    depth = -(height + sum(axis * origin for axis, origin in zip(up, eye))) / incidence
+    foot = calibration.point_from_depth(x + w / 2., y + h - .5, depth)
+    if foot is None or not .55 * cone.x < foot[0] < 1.65 * cone.x:
+        return cone
+    center = calibration.point_from_depth(x + w / 2., y + h / 2., depth)
+    # Feet cover few pixels at long range. Blend their estimate with stereo.
+    share = min(.9, h / 13.)
+    return replace(cone, x=cone.x + share * (center[0] - cone.x),
+                   y=cone.y + share * (center[1] - cone.y),
+                   z=cone.z + share * (center[2] - cone.z))
+
+
 class ZedDetection(Node):
     def __init__(self, backend, model, confidence):
         super().__init__("asurt_gazebo_zed2i")
@@ -77,17 +126,17 @@ class ZedDetection(Node):
         self.detector = detect_stereo
         if backend == "yolo26":
             from asurt_zed2i_sim.yolo26 import Yolo26Stereo
-            self.detector = Yolo26Stereo(model_path=model, confidence=confidence).detect_stereo
+            self.detector = Yolo26Stereo(model_path=model, confidence=confidence, cpu_threads=1).detect_stereo
         self.enabled = backend != "off"
-        self.overlay = self.create_publisher(Image, ROOT + "/rgb/cones_overlay", qos_profile_sensor_data)
+        videos = QoSProfile(depth=2, reliability=qos_profile_sensor_data.reliability)
+        self.overlay = self.create_publisher(Image, ROOT + "/rgb/cones_overlay", videos)
         self.detections = self.create_publisher(ObjectsStamped, ROOT + "/obj_det/objects", 10) if self.enabled else None
         self.markers = self.create_publisher(MarkerArray, ROOT + "/cone_markers", 10) if self.enabled else None
         self.odom = self.create_publisher(Odometry, ROOT + "/odom", 10)
         self.pose = self.create_publisher(PoseStamped, ROOT + "/pose", 10)
         self.legacy_motion = LegacyMotion()
         self.tracker = ConeTracker()
-        self.vehicle_pose = None
-        self.pose_at = 0.
+        self.motion_samples = deque(maxlen=40)
         # The eyes activate separately in Gazebo. Allow their render schedules
         # to be offset by up to two simulation ticks at the 6 Hz capture rate.
         self.stereo = StereoSynchronizer(max_skew_s=2 * PHYSICS_STEP_SECONDS + 1.e-6,
@@ -97,14 +146,18 @@ class ZedDetection(Node):
         self.create_subscription(Odometry, "/odom", self.on_odometry, qos_profile_sensor_data)
         for eye in (("left", "right") if self.enabled else ("left",)):
             self.create_subscription(Image, f"{ROOT}/{eye}/image_rect_color",
-                                     lambda msg, side=eye: self.on_image(side, msg), qos_profile_sensor_data)
+                                     lambda msg, side=eye: self.on_image(side, msg), videos)
         self.create_timer(.02, self.update)
         self.get_logger().info(f"ZED 2i stereo from Gazebo · detection={backend} · model={model or 'none'}")
 
     def on_odometry(self, msg):
         p, q = msg.pose.pose.position, msg.pose.pose.orientation
-        self.vehicle_pose = (p.x, p.y, math.atan2(2*(q.w*q.z + q.x*q.y), 1-2*(q.y*q.y + q.z*q.z)))
-        self.pose_at = time.monotonic()
+        yaw = math.atan2(2*(q.w*q.z + q.x*q.y), 1-2*(q.y*q.y + q.z*q.z))
+        up = (2*(q.x*q.z - q.w*q.y), 2*(q.y*q.z + q.w*q.x), 1-2*(q.x*q.x + q.y*q.y))
+        stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
+        if self.motion_samples and stamp < self.motion_samples[-1][0]:
+            self.motion_samples.clear()
+        self.motion_samples.append((stamp, (p.x, p.y, yaw), up, p.z))
         motion = self.legacy_motion.messages(msg)
         if motion is not None:
             self.odom.publish(motion[0])
@@ -123,9 +176,13 @@ class ZedDetection(Node):
         ns = stamp.sec * 10**9 + stamp.nanosec
         self.stereo.add(eye, ns, ns * 1.e-9, msg, time.monotonic())
 
-    def infer(self, left, right, pose, observed_at):
+    def infer(self, left, right, motion, observed_at):
         image = bgr(left)
         cones = self.detector(image, bgr(right), self.calibration)
+        pose = None
+        if motion:
+            _, pose, up, height = motion
+            cones = [ground_range(cone, self.calibration, up, height) for cone in cones]
         return left, image, self.tracker.update(cones, pose, observed_at=observed_at)
 
     def update(self):
@@ -147,8 +204,10 @@ class ZedDetection(Node):
         pair = self.stereo.pop_latest()
         if pair:
             left, right, _ = pair
-            pose = self.vehicle_pose if time.monotonic() - self.pose_at < 1.5 else None
-            self.future = self.pool.submit(self.infer, left[1], right[1], pose, left[3])
+            motion = min(self.motion_samples, key=lambda sample: abs(sample[0] - left[0]), default=None)
+            if motion and abs(motion[0] - left[0]) > 50_000_000:
+                motion = None
+            self.future = self.pool.submit(self.infer, left[1], right[1], motion, left[3])
 
 
 def main():

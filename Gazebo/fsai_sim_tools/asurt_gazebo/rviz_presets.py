@@ -20,9 +20,9 @@ def config(view, planner_topic=""):
         panels = [display("Image", "ZED cone overlay", "/zed/zed_node/rgb/cones_overlay"),
                   display("Image", "ZED left RGB", "/zed/zed_node/left/image_rect_color", Enabled=False),
                   display("Image", "ZED right RGB", "/zed/zed_node/right/image_rect_color", Enabled=False),
-                  display("PointCloud2", "Velodyne VLP-32C", "/velodyne_points", Style="Points",
-                          **{"Color Transformer": "AxisColor", "Axis": "Z", "Size (Pixels)": 2, "Decay Time": 0}),
-                  display("PointCloud2", "LiDAR cone returns", "/filtered_points", Enabled=False),
+                  display("PointCloud2", "Raw Velodyne VLP-32C", "/velodyne_points", Style="Points", Enabled=False,
+                          **{"Color Transformer": "AxisColor", "Axis": "Z", "Size (Pixels)": 1, "Decay Time": 0}),
+                  display("PointCloud2", "LiDAR cone returns", "/filtered_points"),
                   display("MarkerArray", "ZED detected cones", "/zed/zed_node/cone_markers"),
                   display("MarkerArray", "Converted ZED cones", "/perception_markers", Enabled=False),
                   display("TF", "Sensor frames", **{"Show Names": False})]

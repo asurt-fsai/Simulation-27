@@ -145,8 +145,7 @@ def prepare_world(selection, directory, headless, driving=False):
         metal = ET.SubElement(ET.SubElement(material, "pbr"), "metal")
         ET.SubElement(metal, "roughness").text = ".94"
         ET.SubElement(metal, "metalness").text = "0"
-        ET.SubElement(metal, "albedo_map").text = str(
-            WORLDS / "salma/skidpad/models/skidpad/materials/textures/asphalt.png")
+        ET.SubElement(metal, "albedo_map")
     for node in element.iter():
         if node.tag in {"albedo_map", "color_range_image"} and (node.text or "").startswith("asurt-weather:"):
             node.text = str(WORLDS / "weather" / node.text.removeprefix("asurt-weather:"))
@@ -176,6 +175,9 @@ def prepare_world(selection, directory, headless, driving=False):
     pavement = element.find("model[@name='ground_plane']/link/visual")
     if pavement is not None:
         pavement.set("name", "asurt_asphalt")
+        albedo = pavement.find("material/pbr/metal/albedo_map")
+        if albedo is not None:
+            albedo.text = str(WORLDS / "weather/asphalt_gray_albedo.png")
     if not headless:
         add_puddles(element, directory, world.bounds)
         sky = ET.SubElement(element, "model", name="asurt_sky")
