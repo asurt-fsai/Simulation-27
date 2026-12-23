@@ -70,15 +70,13 @@ class ModuleSettings:
         actions.pack(anchor="w")
         ttk.Label(panel, textvariable=status, wraplength=665).pack(anchor="w", pady=(12, 0))
 
-        def run_update(*args, structured=False):
+        def run_update(*args):
             output = subprocess.run([*command, *args], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    timeout=60 if structured else None)
+                                    timeout=60)
             if output.returncode:
                 last_line = output.stdout.strip().splitlines()[-1:] or ["Gazebo updater failed."]
                 raise RuntimeError(last_line[0])
-            if structured:
-                return json.loads(output.stdout)
-            return "Update installed. Close the System Manager window, then reopen it from the desktop shortcut."
+            return json.loads(output.stdout)
 
         def set_channel(_event):
             nonlocal available
@@ -101,17 +99,40 @@ class ModuleSettings:
         def check():
             install.configure(state="disabled")
             selected = channel.get().lower()
-            self.manager.task(lambda: run_update("--check-update", "--channel", selected, "--json", structured=True),
+            self.manager.task(lambda: run_update("--check-update", "--channel", selected, "--json"),
                               on_complete=checked, status=status)
 
         def install_update():
             if available:
                 args = ("--update", "--channel", channel.get().lower(), "--expect-tag", available)
-                self.manager.task(run_update, *args, status=status)
+                log = self.session.state / "update.log"
+                try:
+                    with log.open("w") as output:
+                        process = subprocess.Popen([*command, *args], stdin=subprocess.DEVNULL, stdout=output,
+                                                   stderr=subprocess.STDOUT, start_new_session=True)
+                except OSError as exc:
+                    status.set(str(exc))
+                    return
+                for widget in (install, check_button, picker):
+                    widget.configure(state="disabled")
+                status.set(f"Preparing the update. Gazebo will close after validation. Log: {log}")
+
+                def watch_install():
+                    if process.poll() is None:
+                        panel.after(500, watch_install)
+                    elif panel.winfo_exists():
+                        check_button.configure(state="normal")
+                        picker.configure(state="readonly")
+                        install.configure(state="normal")
+                        detail = log.read_text(errors="replace").strip().splitlines()[-1:]
+                        status.set(detail[0] if detail else f"Update ended. See {log}.")
+
+                panel.after(500, watch_install)
 
         picker.bind("<<ComboboxSelected>>", set_channel)
-        ttk.Button(actions, text="Check for updates", command=check,
-                   state="normal" if launcher else "disabled").pack(side="left")
+        check_button = ttk.Button(actions, text="Check for updates", command=check,
+                                  state="normal" if launcher else "disabled")
+        check_button.pack(side="left")
         install = ttk.Button(actions, text="Install update", command=install_update, state="disabled")
         install.pack(side="left", padx=(8, 0))
 

@@ -8,6 +8,8 @@ import sys
 from tempfile import TemporaryDirectory
 
 PRUNE = Path(__file__).resolve().parents[1] / "packaging/prune-installations.py"
+sys.path.insert(0, str(PRUNE.parents[1] / "fsai_sim_tools"))
+from asurt_gazebo.installation import UpdateClient, activate
 
 
 def main():
@@ -56,5 +58,44 @@ def main():
         print("Cleanup preserved current and locally referenced Gazebo files.")
 
 
+def update_shutdown():
+    with TemporaryDirectory(prefix="asurt-gazebo-update-check-") as folder:
+        prefix = Path(folder)
+        first = prefix / "first"
+        second = prefix / "second"
+        first.mkdir()
+        second.mkdir()
+        current = prefix / "current"
+        current.symlink_to(first)
+        env = dict(os.environ, ASURT_GAZEBO_INSTALL_ROOT=str(prefix))
+        script = """import os, sys, time
+sys.path.insert(0, sys.argv[1])
+from asurt_gazebo.installation import UpdateClient
+with UpdateClient() as client:
+    print("ready", flush=True)
+    while not client.requested():
+        time.sleep(.02)
+    assert os.path.realpath(sys.argv[2]).endswith("/first")
+    print("closed", flush=True)
+"""
+        with subprocess.Popen([sys.executable, "-c", script, sys.path[0], str(current)],
+                              env=env, text=True, stdout=subprocess.PIPE) as client:
+            assert client.stdout.readline().strip() == "ready"
+            activate(prefix, second, seconds=5.)
+            assert client.stdout.readline().strip() == "closed"
+            assert client.wait(timeout=5.) == 0
+        assert current.resolve() == second
+        with (prefix / ".update-clients.lock").open("a") as stream:
+            fcntl.flock(stream, fcntl.LOCK_SH)
+            try:
+                activate(prefix, first, seconds=.3)
+            except TimeoutError:
+                assert current.resolve() == second
+            else:
+                raise AssertionError("Activation replaced the running installation.")
+        print("Update waited for Gazebo to close and preserved the active version on timeout.")
+
+
 if __name__ == "__main__":
     main()
+    update_shutdown()

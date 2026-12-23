@@ -108,18 +108,10 @@ def main():
         importer.perform("spawn")
         wait(lambda: manager.future is None)
         assert session.owned_cones and driver.view == "Chase" and not driver.video.pending
-        # Leave the original parking position with the steering and wheels under load.
-        driver.mode_button.invoke()
-        importer.root.focus_force()
-        wait(lambda: importer.root.focus_get() is not None and not session.bridge.braked)
-        initial = session.bridge.odom.pose.pose.position
-
-        def driven_away():
-            session.bridge.manual_input(.8, 0., .2)
-            position = session.bridge.odom.pose.pose.position
-            return (position.x - initial.x) ** 2 + (position.y - initial.y) ** 2 > 1.
-
-        wait(driven_away)
+        # Give the importer a distinct starting pose. The keyboard test
+        # separately verifies driving and braking through the real window.
+        parked = session.bridge.odom.pose.pose.position
+        session.place_car((parked.x + 4., parked.y, 0.))
         previous = driver.last_frame
         importer.perform("place-car")
         wait(lambda: manager.future is None)

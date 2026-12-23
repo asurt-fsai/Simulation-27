@@ -5,10 +5,13 @@ import json
 import os
 from pathlib import Path
 from queue import Empty, Full, Queue
+from select import select
 import socket
 from socketserver import StreamRequestHandler, ThreadingUnixStreamServer
 import sys
 from threading import Thread
+
+from .installation import UpdateClient
 
 MAX_REQUEST = 128 * 1024
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -170,7 +173,29 @@ def main():
         "ASURT_GAZEBO_STATE", Path.home() / ".local/state/asurt-gazebo")))
     args = parser.parse_args()
     path = socket_path(args.state, args.domain)
-    for line in sys.stdin:
+    with UpdateClient() as client:
+        serve(path, client)
+
+
+def input_lines(client):
+    fd = sys.stdin.fileno()
+    pending = b""
+    while not client.requested():
+        if not select([fd], [], [], .2)[0]:
+            continue
+        chunk = os.read(fd, 65536)
+        if not chunk:
+            if pending:
+                yield pending
+            return
+        pending += chunk
+        while b"\n" in pending:
+            line, _, pending = pending.partition(b"\n")
+            yield line
+
+
+def serve(path, client):
+    for line in input_lines(client):
         try:
             request = json.loads(line)
             if not isinstance(request, dict):

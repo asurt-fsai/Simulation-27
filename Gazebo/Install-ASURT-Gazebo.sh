@@ -304,9 +304,7 @@ install -m 644 "$source_root/packaging/check-dependencies.py" "$generation/check
 )
 "$generation/asurt-gazebo-runtime" --check
 
-next_link="$prefix/.current-${generation##*/}"
-ln -s "$generation" "$next_link"
-mv -Tf "$next_link" "$prefix/current"
+python3 "$generation/Gazebo/fsai_sim_tools/asurt_gazebo/installation.py" "$prefix" "$generation"
 generation=
 if [[ $inside == false ]]; then
     install_launcher native

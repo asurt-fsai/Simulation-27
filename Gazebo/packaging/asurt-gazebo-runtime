@@ -6,6 +6,8 @@ flock -s 6
 prefix=$(dirname "$(dirname "$generation")")
 source "$generation/runtime.conf"
 export ASURT_GAZEBO_LAUNCHER="$prefix/bin/asurt-gazebo"
+export ASURT_GAZEBO_INSTALL_ROOT="$prefix"
+export ASURT_GAZEBO_GENERATION="$generation"
 export ASURT_GAZEBO_INSTALLED_TAG="$(cat "$generation/release-tag")"
 if [[ -n "${gazebo_extra_env:-}" ]]; then
     source "$gazebo_extra_env"

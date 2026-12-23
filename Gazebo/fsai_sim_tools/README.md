@@ -36,7 +36,10 @@ Gazebo System Manager.
 In **Module Settings → Updates**, choose **Testing** or **Release**, then click
 **Check for updates**. The manager saves this preference and offers **Install update**
 if the selected channel has a candidate. CLI commands without `--channel` use the saved
-preference. Restart the manager after installing to load the new version.
+preference. The updater prepares and checks the candidate before closing the
+Gazebo manager, simulator, and tools it owns. Reopen the desktop shortcut when
+installation finishes. Update output from the manager is saved in
+`~/.local/state/asurt-gazebo/update.log`.
 
 Gazebo Testing selects `gazebo-testing-N`. Gazebo Release selects `gazebo-vX.Y.Z`.
 Both require the Gazebo manifest and publish with `--prerelease --latest=false`.
@@ -46,8 +49,7 @@ link. It applies the stack version specified by that generation. Gazebo keeps
 local modules, overrides and enablement in its settings directory. An executable
 explicitly selected for a local module stays in use until you change it. Edits to
 module settings that retain the bundled command follow the next bundled build.
-Use **Use bundled build** to remove a local override. Existing running sessions
-continue to use the application generation they opened with.
+Use **Use bundled build** to remove a local override.
 After validation and activation, the installer removes superseded generations
 that are idle and unreferenced by local overrides. Active generations are kept
 until a subsequent install can remove them. Workspace files, recordings, and

@@ -5,6 +5,7 @@ import os
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from .installation import UpdateClient
 from .module_settings import ModuleSettings
 from .mcp_server import ManagerEndpoint
 from .resources import SystemResources
@@ -28,8 +29,9 @@ def window_title(name):
 
 
 class Manager:
-    def __init__(self, root, session):
+    def __init__(self, root, session, update_client=None):
         self.root, self.session = root, session
+        self.update_client = update_client
         root.title(window_title("Gazebo System Manager"))
         root.geometry("950x740")
         root.minsize(760, 540)
@@ -337,6 +339,8 @@ class Manager:
 
     def task(self, action, *args, on_complete=None, status=None):
         feedback = status or self.info
+        if self.closing:
+            return
         if self.future:
             feedback.set("Wait for the current operation to finish.")
             return
@@ -352,6 +356,8 @@ class Manager:
         self.task(self.session.toggle_group, {"SLAM": "Mapping", "PathPlanning": "Planning"}.get(group, group), enabled)
 
     def poll(self):
+        if not self.closing and self.update_client and self.update_client.requested():
+            self.close()
         if self.resource_line.cget("text") != self.resources.text:
             self.resource_line.configure(text=self.resources.text)
         if self.future and self.future.done():
@@ -657,14 +663,14 @@ def main():
     args = parser.parse_args()
     root = tk.Tk()
     try:
-        session = Session(domain=args.domain)
+        with UpdateClient() as client:
+            session = Session(domain=args.domain)
+            Manager(root, session, update_client=client)
+            root.mainloop()
     except (OSError, RuntimeError, ValueError) as exc:
         root.withdraw()
         messagebox.showerror(window_title("Gazebo System Manager"), str(exc), parent=root)
         root.destroy()
-        return
-    Manager(root, session)
-    root.mainloop()
 
 
 if __name__ == "__main__":
