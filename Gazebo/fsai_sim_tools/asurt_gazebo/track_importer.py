@@ -172,7 +172,8 @@ class TrackImporter:
         self.draw_map()
 
     def choose_file(self):
-        initial = Path(self.path.get()).expanduser().parent if self.path.get() else Path.home()
+        bundled = WORLDS / "track_examples"
+        initial = Path(self.path.get()).expanduser().parent if self.path.get() else bundled
         path = filedialog.askopenfilename(parent=self.root, initialdir=initial if initial.is_dir() else Path.home(),
                                           filetypes=[("Cone tracks", "*.csv *.json")])
         if path:

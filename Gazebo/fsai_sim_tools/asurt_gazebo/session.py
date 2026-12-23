@@ -504,13 +504,21 @@ class Session:
             raise
         self.course = placed
         self.course_is_circuit = is_closed_circuit(placed)
-        self.bridge.set_gate(None)
+        self.bridge.set_gate(self.course_gate())
         with self.bridge.lock:
             self.bridge.cones = placed
         json_save(self.run / "layout.json", {"entities": sorted(self.owned_cones),
                   "placement": asdict(placement), "cones": [asdict(cone) for cone in placed]})
         self.reconcile()
         return f"Spawned {len(placed)} cones"
+
+    def course_gate(self):
+        if not self.course_is_circuit:
+            return self.authored_gate
+        try:
+            return start_gate(self.course)
+        except ValueError:
+            return None
 
     def remove_owned(self):
         names = self.transport.models()
@@ -565,19 +573,20 @@ class Session:
         self.require_running()
         if expected_course is not None and self.course != expected_course:
             raise ValueError("Spawn this track at its current placement before positioning the car.")
+        start, _ = self.preview_car_start(explicit, start_offset=start_offset)
         with self.bridge.lock:
             self.bridge.placement_in_progress = True
             self.bridge.hold()
             self.bridge.set_gate(None)
         try:
-            return self.place_parked_car(explicit, start_offset)
+            return self.place_parked_car(start)
         finally:
             with self.bridge.lock:
                 self.bridge.placement_in_progress = False
 
-    def place_parked_car(self, explicit, start_offset):
+    def place_parked_car(self, start):
         self.wait_stationary()
-        start, gate = self.preview_car_start(explicit, start_offset=start_offset)
+        gate = self.course_gate()
         if any(self.sim_settings[key] for key in sim_settings.SPAWN_KEYS):
             disturbed = sim_settings.perturb_spawn(start, self.sim_settings)
             x, y, z, yaw = disturbed
@@ -891,9 +900,7 @@ class Session:
         self.bridge.configure_map(mode, self.sim_settings, self.partition)
         for group in ("inertial", "stereo", "lidar"):
             self.sensors.set_enabled(group, group in valid and group not in self.local)
-        internal = {"fake_map", "fake_slam", "inertial", "lidar", "stereo"}
-        if (PERCEPTION_WORKSPACE / "perception-env.sh").is_file() or "stereo" in self.local:
-            internal.remove("stereo")
+        internal = {"fake_map", "fake_slam", "inertial", "lidar"}
         watched = (valid - internal) - ({"stereo"} if "stereo" not in self.local else set())
         self.bridge.watch_topics(self.modules[key].topic for key in watched)
         for key in ordered:

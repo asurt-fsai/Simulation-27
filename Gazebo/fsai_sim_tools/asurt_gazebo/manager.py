@@ -13,6 +13,7 @@ from .session import PRESETS, Session, json_get, json_save
 from .sim_settings import KEYS as SIM_SETTING_KEYS
 from .track_importer import TrackImporter
 from .tracks import Placement, load_cones, recommended_mirror
+from .updates import Updates
 from .weather import WeatherPanel
 
 BG, PANEL, CARD = "#142421", "#213530", "#192d27"
@@ -45,6 +46,7 @@ class Manager:
         self.rpc_status = tk.StringVar(root)
         self.endpoint = ManagerEndpoint(session.state, session.domain)
         self.closing = False
+        self.updates = Updates(root, session, lambda: self.closing)
         self.windows = {}
         self.tool_buttons, self.cards = {}, {}
         self.group_buttons = []
@@ -665,7 +667,8 @@ def main():
     try:
         with UpdateClient() as client:
             session = Session(domain=args.domain)
-            Manager(root, session, update_client=client)
+            manager = Manager(root, session, update_client=client)
+            root.after(400, lambda: manager.updates.check(startup=True))
             root.mainloop()
     except (OSError, RuntimeError, ValueError) as exc:
         root.withdraw()

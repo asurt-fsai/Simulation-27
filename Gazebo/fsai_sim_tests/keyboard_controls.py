@@ -129,7 +129,7 @@ def main():
         key("q")
         repeat("q", duration=.25)
         assert bridge.manual_reverse
-        assert "R · Reverse" in screen.itemcget(driver.status, "text")
+        assert "R · Reverse" in screen.itemcget(driver.telemetry, "text")
         key("q", "KeyRelease")
         wait(lambda: "q" not in driver.held)
         key("w")
@@ -146,7 +146,7 @@ def main():
         wait(bridge.stationary)
         key("s", "KeyRelease")
         key("q")
-        wait(lambda: "D · Forward" in screen.itemcget(driver.status, "text"))
+        wait(lambda: "D · Forward" in screen.itemcget(driver.telemetry, "text"))
         assert not bridge.manual_reverse
         key("q", "KeyRelease")
 

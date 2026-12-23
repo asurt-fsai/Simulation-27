@@ -5,9 +5,13 @@ import math
 from pathlib import Path
 from tempfile import mkdtemp
 import time
+from threading import RLock
+from types import SimpleNamespace
+
+from asurt_gazebo.bridge import Bridge
 
 from asurt_gazebo.session import Session
-from asurt_gazebo.tracks import Cone, Placement, load_cones
+from asurt_gazebo.tracks import Cone, Placement, load_cones, start_gate
 
 
 def until(condition, delay=15):
@@ -64,6 +68,21 @@ def physics(session):
             "left_turn_displacement_m": steering_response, "keyboard_deadman_stopped": True}
 
 
+def lap_count():
+    counter = SimpleNamespace(lock=RLock())
+    Bridge.set_gate(counter, (0., 0., 0., 3.5))
+    circuit = [(0., 0.), (.4, 0.), (12., 0.), (12., 12.), (-12., 12.), (-12., 0.), (.4, 0.)]
+    outside = [(12., 0.), (12., 12.), (-12., 12.), (-12., 4.), (.4, 4.)]
+    for step, (x, y) in enumerate(circuit + outside, 1):
+        counter.last_sim_ns = step * 10**9
+        Bridge.observe_lap(counter, SimpleNamespace(x=x, y=y))
+        if step < len(circuit):
+            assert counter.laps == 0
+        else:
+            assert counter.laps == 1 and counter.last_lap_s == 5.
+    return counter.laps
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("track", type=Path)
@@ -72,7 +91,7 @@ def main():
     folder = Path(mkdtemp(prefix="asurt-gazebo-acceptance-"))
     print(folder, flush=True)
     session = Session(args.domain, folder / "settings", folder / "runs")
-    results = {}
+    results = {"lap_counter_from_start_line": lap_count()}
     try:
         session.track_boot("empty", "testing61", True, None)
         results["physics"] = physics(session)
@@ -138,7 +157,10 @@ def main():
                    for color, radius in (("blue", 22.25), ("yellow", 25.75))
                    for angle in (math.tau * index / 32 for index in range(32))]
         session.spawn_track(circuit, Placement(-80., -40.))
+        expected_gate = start_gate(session.course)
+        assert session.bridge.gate == expected_gate
         session.place_car(start_offset=0.)
+        assert session.bridge.gate == expected_gate
         assert session.bridge.planner_topic == "/planning/classical/path"
         assert "planning_acceleration" not in session.processes
         assert session.bridge.braked

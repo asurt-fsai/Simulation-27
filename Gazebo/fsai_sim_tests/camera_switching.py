@@ -9,6 +9,8 @@ import tkinter as tk
 from types import SimpleNamespace
 
 import numpy as np
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Image
 
 from asurt_gazebo.driving import VIEWS
 from asurt_gazebo.manager import Manager
@@ -53,6 +55,9 @@ def main():
             return hashlib.sha256(image.data).hexdigest()
 
         results["Chase"] = current_frame()
+        assert (driver.last_frame.width, driver.last_frame.height) == (960, 540)
+        wait(lambda: driver.hud_bottom > 0)
+        assert "km/h" in driver.screen.itemcget(driver.telemetry, "text")
         for view in ("Cockpit", "Overhead", "Chase"):
             began = time.monotonic()
             previous = driver.last_frame
@@ -167,6 +172,16 @@ def main():
         driver.view_button.invoke()
         wait(lambda: driver.view == "Cockpit" and not driver.notice.get(), 8.)
         results["missing camera fallback and retry"] = True
+
+        overlays = []
+        session.bridge.create_subscription(Image, "/zed/zed_node/rgb/cones_overlay",
+                                           lambda item: overlays.append((item.width, item.height)),
+                                           qos_profile_sensor_data)
+        manager.task(session.toggle, "stereo")
+        wait(lambda: manager.future is None)
+        wait(lambda: overlays or session.module_status("stereo").startswith("Exited"), 30.)
+        assert overlays and overlays[-1] == (640, 360), session.module_status("stereo")
+        results["ZED detection overlay in the installed runtime"] = list(overlays[-1])
         print(json.dumps(results, indent=2), flush=True)
         print(evidence, flush=True)
     finally:

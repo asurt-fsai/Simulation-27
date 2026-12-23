@@ -82,7 +82,7 @@ class Bridge(Node):
         self.gate = self.lap_previous = None
         self.laps = 0
         self.travel = 0.
-        self.lap_started_at = 0.
+        self.lap_started_at = None
         self.last_lap_s = None
         self.last_map = 0.
         self.last_sim_ns = None
@@ -449,7 +449,7 @@ class Bridge(Node):
     def set_gate(self, gate):
         with self.lock:
             self.gate, self.lap_previous = gate, None
-            self.laps, self.travel, self.lap_started_at = 0, 0., 0.
+            self.laps, self.travel, self.lap_started_at = 0, 0., None
             self.last_lap_s = None
 
     def observe_lap(self, point):
@@ -459,17 +459,27 @@ class Bridge(Node):
         dx, dy = point.x - x, point.y - y
         along = math.cos(yaw) * dx + math.sin(yaw) * dy
         across = -math.sin(yaw) * dx + math.cos(yaw) * dy
-        prev = self.lap_previous
-        if prev:
-            self.travel += math.hypot(along - prev[0], across - prev[1])
-            if prev[0] < 0 <= along and abs(across) < width / 2:
-                sim = self.last_sim_ns * 1e-9 if self.last_sim_ns else 0.
-                if self.lap_started_at and self.travel > max(15., 3 * width):
+        previous = self.lap_previous
+        self.lap_previous = (along, across)
+        if previous is None or self.last_sim_ns is None:
+            return
+        prev_along, prev_across = previous
+        self.travel += math.hypot(along - prev_along, across - prev_across)
+        sim = self.last_sim_ns * 1.e-9
+        if prev_along < 0. <= along:
+            fraction = -prev_along / (along - prev_along)
+            crossing = prev_across + fraction * (across - prev_across)
+            if abs(crossing) <= width / 2:
+                if self.lap_started_at is None:
+                    self.lap_started_at = sim
+                    self.travel = 0.
+                elif self.travel > max(15., 3 * width):
                     self.laps += 1
                     self.last_lap_s = sim - self.lap_started_at
                     self.travel = 0.
                     self.lap_started_at = sim
-                elif not self.lap_started_at:
-                    self.lap_started_at = sim
-                    self.travel = 0.
-        self.lap_previous = (along, across)
+        elif (self.lap_started_at is None and 0. <= prev_along < .25 <= along
+              and abs(across) <= width / 2):
+            # A car placed directly on the line may never sample the negative side.
+            self.lap_started_at = sim
+            self.travel = 0.

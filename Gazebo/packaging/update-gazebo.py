@@ -103,6 +103,7 @@ def main():
         raise ValueError("The channel changed since the last check. Check for updates again.")
     if not available:
         return
+    print("Gazebo update: Downloading the verified installer…", flush=True)
     base = f"https://github.com/{REPO}/releases/download/{published}"
     metadata = json.loads(get(f"{base}/{MANIFEST}"))
     if metadata.get("tag") != published or metadata.get("channel", channel) != channel:

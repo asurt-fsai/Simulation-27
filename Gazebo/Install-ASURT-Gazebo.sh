@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-release_tag='gazebo-v0.1.9'
+release_tag='gazebo-v0.1.10'
 release_tag=${ASURT_GAZEBO_INSTALL_TAG:-$release_tag}
 [[ $release_tag =~ ^gazebo-(v[0-9]+[.][0-9]+[.][0-9]+|testing-[0-9]+)$ ]] || exit 2
 release_url="https://github.com/asurt-fsai/Simulation-27/releases/download/$release_tag"
@@ -18,6 +18,7 @@ shortcuts=true
 jobs=2
 original_args=("$@")
 
+phase() { printf 'Gazebo update: %s\n' "$*"; }
 die() { printf 'ASURT Gazebo: %s\n' "$*" >&2; exit 1; }
 while (($#)); do
     case "$1" in
@@ -35,7 +36,7 @@ Usage: bash Install-ASURT-Gazebo.sh [options]
 
 Ubuntu 22.04 installs natively. Ubuntu 24.04 through 26.04 and other
 supported Linux hosts run the Jammy runtime in Distrobox.
-The Gazebo archive includes its ROS modules and vehicle assets.
+The Gazebo archive includes its ROS modules, vehicle, and cone tracks.
 
   --container            Use Distrobox on Ubuntu 22.04 as well
   --prefix PATH          Installation directory
@@ -74,8 +75,10 @@ if [[ ! -r "$source_root/packaging/asurt-gazebo-runtime" ]]; then
         fi
         command -v curl >/dev/null || die 'Install curl to download the Gazebo release.'
         archive="$scratch/$bundle_name"
-        curl -fLS --retry 3 "$release_url/$bundle_name" -o "$archive"
+        phase "Downloading Gazebo and its map assets…"
+        curl -fsSL --connect-timeout 15 --speed-limit 1024 --speed-time 60 --retry 3 "$release_url/$bundle_name" -o "$archive"
     fi
+    phase "Verifying and unpacking the release archive…"
     printf '%s  %s\n' "$bundle_hash" "$archive" | sha256sum --check --status ||
         die 'The Gazebo release archive failed its checksum.'
     tar --no-same-owner -xzf "$archive" -C "$scratch"
@@ -209,6 +212,7 @@ if [[ $use_container == true ]]; then
         if command -v nvidia-smi >/dev/null && nvidia-smi -L >/dev/null 2>&1; then gpu+=(--nvidia); fi
         distrobox-create --yes --no-entry --name "$container" --image docker.io/library/ubuntu:22.04 "${gpu[@]}"
     fi
+    phase "Preparing the Ubuntu 22.04 container…"
     shared_source=$(mktemp -d "$HOME/.asurt-gazebo-stage.XXXXXXXX")
     copy_source "$shared_source"
     inner=(--inside-distrobox --no-shortcuts --prefix "$prefix" --jobs "$jobs")
@@ -216,7 +220,7 @@ if [[ $use_container == true ]]; then
     if [[ -n $extra_env ]]; then inner+=(--runtime-env "$extra_env"); fi
     distrobox-enter --name "$container" --no-tty --no-workdir -- env ASURT_GAZEBO_INSTALL_TAG="$release_tag" bash "$shared_source/Install-ASURT-Gazebo.sh" "${inner[@]}"
     exec 9>>"$prefix/.install.lock"
-    flock 9
+    flock -w 120 9 || die "Another Gazebo installation is still running."
     install_launcher distrobox "$engine"
     if [[ $shortcuts == true ]]; then desktop_install; fi
     python3 "$source_root/packaging/prune-installations.py" "$prefix"
@@ -253,6 +257,7 @@ install_jammy_packages() {
             die "Package setup did not finish: $package"
     done
 }
+phase "Checking system dependencies…"
 if [[ $skip_dependencies == false ]]; then install_jammy_packages; fi
 for utility in cmake flock python3 x86_64-linux-gnu-g++; do
     command -v "$utility" >/dev/null || die "Missing Ubuntu 22.04 build dependency: $utility"
@@ -261,9 +266,11 @@ done
 
 mkdir -p "$prefix/releases" "$prefix/bin"
 exec 9>>"$prefix/.install.lock"
-flock 9
+phase "Waiting for exclusive access to the installation…"
+flock -w 120 9 || die "Another Gazebo installation is still running."
 mkdir -p "$prefix/workspace"
 
+phase "Staging the car, tracks, and bundled modules…"
 generation=$(mktemp -d "$prefix/releases/$release_tag.XXXXXXXX")
 trap 'rm -rf -- "$scratch"; if [[ -n "$generation" ]]; then rm -rf -- "$generation"; fi' EXIT
 copy_source "$generation/Gazebo"
@@ -297,13 +304,16 @@ install -m 644 "$source_root/packaging/check-dependencies.py" "$generation/check
             cmake_args+=("-DProtobuf_LIBRARY=$protobuf" "-DProtobuf_LIBRARY_RELEASE=$protobuf" "-DProtobuf_LIBRARY_DEBUG=$protobuf")
         fi
     fi
+    phase "Building Gazebo plugins…"
     cmake -S "$generation/Gazebo/fsai_gazebo" -B "$scratch/build" -DCMAKE_BUILD_TYPE=Release \
         "-DCMAKE_INSTALL_PREFIX=$generation" "${cmake_args[@]}"
     cmake --build "$scratch/build" --parallel "$jobs"
     cmake --install "$scratch/build"
 )
+phase "Validating the new installation…"
 "$generation/asurt-gazebo-runtime" --check
 
+phase "Closing Gazebo windows and switching versions…"
 python3 "$generation/Gazebo/fsai_sim_tools/asurt_gazebo/installation.py" "$prefix" "$generation"
 generation=
 if [[ $inside == false ]]; then

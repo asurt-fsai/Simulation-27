@@ -22,7 +22,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: Gazebo
+          sparse-checkout: |
+            Gazebo
+            CARLA/Assets/Maps/CSV
+            CARLA/Assets/Maps/JSON
       - name: Build Gazebo installers and archive
         run: |
           set -euo pipefail
@@ -64,6 +67,7 @@ jobs:
           set -eo pipefail
           launcher="$RUNNER_TEMP/asurt-gazebo/bin/asurt-gazebo"
           export LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a "$launcher" --exec python3 Gazebo/fsai_sim_tests/startup_updates.py
           xvfb-run -a "$launcher" --exec python3 Gazebo/fsai_sim_tests/camera_switching.py --domain 216
           xvfb-run -a "$launcher" --exec python3 Gazebo/fsai_sim_tests/keyboard_controls.py --domain 217
           "$launcher" --exec python3 Gazebo/fsai_sim_tests/manager_smoke.py \

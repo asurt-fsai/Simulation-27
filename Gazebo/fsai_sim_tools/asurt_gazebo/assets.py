@@ -138,8 +138,8 @@ def prepare_world(selection, directory, headless, driving=False):
         mesh = ET.SubElement(geometry, "mesh")
         ET.SubElement(mesh, "uri").text = str(WORLDS / "weather/asphalt_plane.obj")
         material = ET.SubElement(visual, "material")
-        ET.SubElement(material, "diffuse").text = ".82 .82 .82 1"
-        ET.SubElement(material, "ambient").text = ".42 .42 .42 1"
+        ET.SubElement(material, "diffuse").text = ".91 .91 .91 1"
+        ET.SubElement(material, "ambient").text = ".48 .48 .48 1"
         metal = ET.SubElement(ET.SubElement(material, "pbr"), "metal")
         ET.SubElement(metal, "roughness").text = ".94"
         ET.SubElement(metal, "metalness").text = "0"
@@ -266,7 +266,7 @@ def driving_camera(parent, name, pose, rate, fov="1.36"):
     camera = ET.SubElement(sensor, "camera")
     ET.SubElement(camera, "horizontal_fov").text = fov
     image = ET.SubElement(camera, "image")
-    width, height = (960, 540) if name == "overhead" else (640, 360)
+    width, height = 960, 540
     for tag, value in (("width", width), ("height", height), ("format", "R8G8B8")):
         ET.SubElement(image, tag).text = str(value)
     clip = ET.SubElement(camera, "clip")

@@ -7,6 +7,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -29,6 +30,30 @@ def sha256(path):
         return digest.hexdigest()
 
 
+def stage_track_examples(destination):
+    """Ship importable courses from the shared map library as Gazebo data."""
+    sys.path.insert(0, str(SOURCE / "fsai_sim_tools"))
+    from asurt_gazebo.tracks import load_cones
+
+    library = SOURCE.parent / "CARLA" / "Assets" / "Maps"
+    if destination.is_dir():
+        return  # The standalone source archive already carries the courses.
+    for kind in ("CSV", "JSON"):
+        count = 0
+        for path in sorted((library / kind).rglob(f"*.{kind.lower()}")):
+            try:
+                load_cones(path)
+            except ValueError:
+                # The library also contains reports and non-cone data.
+                continue
+            target = destination / path.relative_to(library)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+            count += 1
+        if not count:
+            raise ValueError(f"No importable {kind} example tracks in {library}.")
+        print(f"Bundled {count} {kind} example tracks.")
+
 def build(bundle):
     with TemporaryDirectory() as temporary:
         staged = Path(temporary) / "Gazebo"
@@ -36,6 +61,7 @@ def build(bundle):
         for name in ("packaging", "fsai_sim_tools", "fsai_gazebo", "fsai_description", "fsai_worlds",
                      "fsai_sim_tests", "docs"):
             shutil.copytree(SOURCE / name, staged / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        stage_track_examples(staged / "fsai_worlds" / "track_examples")
         (staged / "images").mkdir()
         shutil.copy2(SOURCE / "images/asurt.png", staged / "images/asurt.png")
         for name in (INSTALLER, WINDOWS, "README.md"):

@@ -146,7 +146,6 @@ class DrivingWindow:
     def build(self):
         toolbar = tk.Frame(self.root, bg="#21352d", padx=14, pady=6)
         toolbar.pack(fill="x")
-        self.label(toolbar, "ASURT  /  Driving", 13, True).pack(side="left")
         self.view_button = tk.Button(toolbar, text=f"{self.view} ▸", command=self.next_view,
                                      bg="#3a594a", fg=TEXT, relief="flat", padx=9)
         self.view_button.pack(side="right", padx=(8, 0))
@@ -159,23 +158,17 @@ class DrivingWindow:
         self.screen = tk.Canvas(self.root, bg=BACKGROUND, highlightthickness=0, takefocus=True)
         self.screen.pack(fill="both", expand=True)
         self.scene = self.screen.create_image(0, 0, anchor="center")
-        self.status = self.screen.create_text(16, 16, anchor="nw", fill=TEXT,
-                                              font=("DejaVu Sans", 12, "bold"))
-        telemetry_box = tk.Frame(self.screen, bg="#21352d")
-        self.telemetry = tk.Label(telemetry_box, bg="#21352d", fg=TEXT, justify="left",
-                                  font=("DejaVu Sans Mono", 9), padx=11, pady=8)
-        self.telemetry.pack(anchor="w")
-        self.bars = tk.Canvas(telemetry_box, width=218, height=60, bg="#21352d", highlightthickness=0)
-        self.bars.pack(anchor="w", padx=11, pady=(0, 7))
+        self.telemetry = self.screen.create_text(23, 22, anchor="nw", fill=TEXT, tags=("hud",),
+                                                 font=("DejaVu Sans Mono", 9), width=229)
         self.gauges = []
-        for index, (title, fill) in enumerate((("Throttle", GREEN), ("Steer", "#a2cfec"), ("Brake", "#f7a881"))):
-            y = 9 + index * 20
-            self.bars.create_text(0, y, text=title, fill=TEXT, anchor="w", font=("DejaVu Sans Mono", 9))
-            self.bars.create_rectangle(80, y-5, 213, y+5, outline="#8aa99d", fill=BACKGROUND)
-            self.gauges.append(self.bars.create_rectangle(81, y-4, 81, y+4, outline="", fill=fill))
-            if index == 1:
-                self.bars.create_line(146, y-7, 146, y+7, fill=TEXT)
-        self.telemetry_panel = self.screen.create_window(16, 44, window=telemetry_box, anchor="nw")
+        for title, fill in (("Throttle", GREEN), ("Steer", "#a2cfec"), ("Brake", "#f7a881")):
+            label = self.screen.create_text(23, 0, text=title, fill=TEXT, anchor="w", tags=("hud",),
+                                            font=("DejaVu Sans Mono", 9))
+            track = self.screen.create_rectangle(0, 0, 0, 0, outline="#8aa99d", fill=BACKGROUND, tags=("hud",))
+            value = self.screen.create_rectangle(0, 0, 0, 0, outline="", fill=fill, tags=("hud",))
+            self.gauges.append((label, track, value))
+        self.steering_center = self.screen.create_line(0, 0, 0, 0, fill=TEXT, tags=("hud",))
+        self.hud_bottom = 0
         self.screen.bind("<Configure>", self.resize)
         self.screen.bind("<Button-1>", lambda _: self.screen.focus_set())
         self.screen.bind("<KeyPress>", self.press)
@@ -187,9 +180,7 @@ class DrivingWindow:
         self.notice_line = tk.Label(footer, textvariable=self.notice, bg="#21352d", fg=TEXT,
                                     anchor="w", justify="left", font=("DejaVu Sans", 10, "bold"))
         self.notice_line.pack(fill="x", pady=(0, 4))
-        self.label(footer, "W/S throttle/brake  ·  A/D steer  ·  Q reverse  ·  Space latch  ·  B authority  ·  Tab view  ·  F1 HUD  ·  F2 telemetry", 9).pack(anchor="w")
-        self.resource_line = self.label(footer, "", 9)
-        self.resource_line.pack(anchor="w", pady=(3, 0))
+        self.label(footer, "W/S throttle/brake  ·  A/D steer  ·  Q reverse  ·  Space latch  ·  B authority  ·  Tab view  ·  F1 HUD  ·  F2 details", 9).pack(anchor="w")
         self.root.after_idle(self.screen.focus_set)
 
     @staticmethod
@@ -198,7 +189,6 @@ class DrivingWindow:
                         font=("DejaVu Sans", size, "bold" if bold else "normal"))
 
     def resize(self, event):
-        self.screen.coords(self.scene, event.width / 2, event.height / 2)
         self.notice_line.configure(wraplength=max(1, event.width - 28))
         self.draw_frame(time.monotonic(), resized=True)
 
@@ -365,10 +355,24 @@ class DrivingWindow:
             pixels = cv2.cvtColor(pixels, cv2.COLOR_BGR2RGB)
         fog, dust, _ = self.session.transport.atmosphere
         pixels = self.atmosphere.apply(pixels, VIEWS[self.view] + "/depth", fog, dust)
-        ratio = min(width / frame.width, height / frame.height)
+        ratios = (width / frame.width, height / frame.height)
+        ratio = min(ratios) if self.view == "Overhead" else max(ratios)
         size = (max(1, round(frame.width * ratio)), max(1, round(frame.height * ratio)))
         if (frame.width, frame.height) != size:
-            pixels = cv2.resize(pixels, size, interpolation=cv2.INTER_LINEAR)
+            interpolation = cv2.INTER_AREA if ratio < 1. else cv2.INTER_CUBIC
+            pixels = cv2.resize(pixels, size, interpolation=interpolation)
+        x, y = (width - size[0]) // 2, (height - size[1]) // 2
+        self.screen.coords(self.scene, x + size[0] / 2, y + size[1] / 2)
+        if self.hud_visible and self.hud_bottom:
+            left, right = max(0, 12 - x), min(size[0], 263 - x)
+            top, bottom = max(0, 13 - y), min(size[1], self.hud_bottom - y)
+            if left < right and top < bottom:
+                if not pixels.flags.writeable:
+                    pixels = pixels.copy()
+                panel = pixels[top:bottom, left:right]
+                # One small image region gets a translucent dark green tint.
+                cv2.multiply(panel, (.28, .28, .28, 0), dst=panel)
+                cv2.add(panel, (20, 33, 27, 0), dst=panel)
         image = Image.fromarray(pixels)
         if self.image and size == (self.image.width(), self.image.height()):
             self.image.paste(image)
@@ -441,6 +445,7 @@ class DrivingWindow:
         with bridge.lock:
             mode = "Brake latched" if bridge.braked else ("ROS authority" if bridge.autonomous else "Keyboard authority")
             speed, laps = abs(bridge.speed()) * 3.6, bridge.laps
+            last_lap, timing_active = bridge.last_lap_s, bridge.gate is not None
             odom, sim_ns = bridge.odom, bridge.last_sim_ns
             reverse = (self.session.transport.command_direction < 0 if bridge.autonomous else bridge.manual_reverse)
         while self.presentation_times and self.presentation_times[0] < now - 2.:
@@ -449,18 +454,17 @@ class DrivingWindow:
         duration = self.presentation_times[-1] - self.presentation_times[0] if count > 1 else 0.
         frame_rate = f"{(count - 1) / duration:.0f}" if duration > 0 else "—"
         direction = "R · Reverse" if reverse else "D · Forward"
-        hud = f"{speed:05.1f} km/h    {direction}    {mode}    {laps} laps    {frame_rate} FPS"
         self.mode_button.configure(text={"Brake latched": "Enable keyboard", "ROS authority": "Take over",
                                          "Keyboard authority": "Release to ROS"}[mode])
         self.ros_button.configure(state="disabled" if mode == "ROS authority" else "normal")
-        self.screen.itemconfigure(self.status, text=hud if self.hud_visible else "")
-        self.screen.itemconfigure(self.telemetry_panel, state="normal" if self.telemetry_visible else "hidden")
-        if self.telemetry_visible:
-            self.update_telemetry(now, odom, sim_ns, speed, f"{mode} · {direction}", laps, frame_rate)
-        if self.resource_line.cget("text") != self.resources.text:
-            self.resource_line.configure(text=self.resources.text)
+        self.screen.itemconfigure("hud", state="normal" if self.hud_visible else "hidden")
+        if self.hud_visible:
+            lap_text = str(laps) if timing_active else "—"
+            if last_lap is not None:
+                lap_text += f" · last {last_lap:.2f} s"
+            self.update_telemetry(now, odom, sim_ns, speed, f"{mode} · {direction}", lap_text, frame_rate)
 
-    def update_telemetry(self, now, odom, sim_ns, speed, mode, laps, frame_rate):
+    def update_telemetry(self, now, odom, sim_ns, speed, mode, lap_text, frame_rate):
         if odom is None or sim_ns is None:
             return
         sim = sim_ns / 1.e9
@@ -473,45 +477,56 @@ class DrivingWindow:
         pose = odom.pose.pose
         p, q = pose.position, pose.orientation
         heading = round(math.degrees(math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z)))) % 360
-        lines = [f"Gazebo  {self.real_time_factor:.2f}× real time", f"Display {frame_rate} FPS",
-                 "", "ASURT FSAI", self.session.selection.replace("_", " ").title(),
-                 f"Time    {timedelta(seconds=int(sim))}", f"Speed   {speed:.1f} km/h",
-                 f"Heading {heading:.0f}° from map +X", f"XY      {p.x:.1f}, {p.y:.1f} m",
-                 f"Height  {p.z:.2f} m", f"Laps    {laps}"]
-        sensors = self.session.sensors
-        imu = sensors.inertial_data.get("/imu") if sensors else None
-        gps = sensors.inertial_data.get("/gps/fix") if sensors else None
-        if imu:
-            a, g = imu.linear_acceleration, imu.angular_velocity
-            lines.extend((f"Accel   {a.x:.1f}, {a.y:.1f}, {a.z:.1f} m/s²",
-                          f"Gyro    {g.x:.1f}, {g.y:.1f}, {g.z:.1f} rad/s"))
-        if gps:
-            lines.append(f"GNSS    {gps.latitude:.5f}, {gps.longitude:.5f}")
-        lines.extend(("", mode))
+        lines = [f"{speed:.1f} km/h", mode, f"Gazebo {self.real_time_factor:.2f}× · {frame_rate} FPS",
+                 f"Laps    {lap_text}"]
+        if self.telemetry_visible:
+            lines.extend(("", f"ASURT FSAI · {self.session.selection.replace('_', ' ').title()}",
+                          f"Time    {timedelta(seconds=int(sim))}", f"Heading {heading:.0f}° from map +X",
+                          f"XY      {p.x:.1f}, {p.y:.1f} m", f"Height  {p.z:.2f} m"))
+            sensors = self.session.sensors
+            imu = sensors.inertial_data.get("/imu") if sensors else None
+            gps = sensors.inertial_data.get("/gps/fix") if sensors else None
+            if imu:
+                a, g = imu.linear_acceleration, imu.angular_velocity
+                lines.extend((f"Accel   {a.x:.1f}, {a.y:.1f}, {a.z:.1f} m/s²",
+                              f"Gyro    {g.x:.1f}, {g.y:.1f}, {g.z:.1f} rad/s"))
+            if gps:
+                lines.append(f"GNSS    {gps.latitude:.5f}, {gps.longitude:.5f}")
+        lines.append("")
         transport = self.session.transport
         wetness, water, air, asphalt = transport.road_conditions
         lines.extend((f"Road     {wetness:.0%} wet · {water:.0%} water",
                       f"Air      {air:.1f} °C", f"Asphalt  {asphalt:.1f} °C (est.)"))
         report = transport.drive_report
+        throttle = measured = brake_fraction = 0.
         if report:
             rpm, _, throttle, brake, steer, grip, _ = report[:7]
             measured, brake_fraction = report[7:9] if len(report) >= 9 else (steer, float(brake > 0))
             if len(report) >= 10:
                 lines.append(f"Tyres    {report[9]:.1f} °C (est.)")
-            if len(report) >= 13:
+            if self.telemetry_visible and len(report) >= 13:
                 front_left, front_right = map(math.degrees, report[11:13])
                 lines.append(f"Front L/R {front_left:+.1f}° / {front_right:+.1f}°")
             lines.extend((f"Steer    {math.degrees(measured):+.1f}°", f"Motor    {rpm:.0f} RPM", f"Road grip {grip:.2f} μ"))
-            self.set_bars(throttle, measured, brake_fraction)
-        self.telemetry.configure(text="\n".join(lines))
+        if self.telemetry_visible and self.resources.text:
+            lines.extend(("", *self.resources.text.split(" · ")))
+        self.screen.itemconfigure(self.telemetry, text="\n".join(lines))
+        bottom = self.screen.bbox(self.telemetry)[3]
+        self.set_bars(bottom + 11, throttle, measured, brake_fraction)
 
-    def set_bars(self, throttle, steering, brake):
-        self.bars.coords(self.gauges[0], 81, 5, 81 + throttle * 131, 13)
-        center = 146
+    def set_bars(self, top, throttle, steering, brake):
+        left, center, right = 105, 176, 247
         steer = max(-1., min(1., steering / BICYCLE_LOCK_RAD))
-        edge = center + steer * 65
-        self.bars.coords(self.gauges[1], min(center, edge), 25, max(center, edge), 33)
-        self.bars.coords(self.gauges[2], 81, 45, 81 + brake * 131, 53)
+        edge = center + steer * (right - center)
+        spans = ((left, left + throttle * (right - left)), (min(center, edge), max(center, edge)),
+                 (left, left + brake * (right - left)))
+        for index, ((label, track, value), (a, b)) in enumerate(zip(self.gauges, spans)):
+            y = top + index * 18
+            self.screen.coords(label, 23, y)
+            self.screen.coords(track, left - 1, y - 5, right + 1, y + 5)
+            self.screen.coords(value, a, y - 4, b, y + 4)
+        self.screen.coords(self.steering_center, center, top + 11, center, top + 25)
+        self.hud_bottom = top + 50
 
     def close(self):
         if self.closed:

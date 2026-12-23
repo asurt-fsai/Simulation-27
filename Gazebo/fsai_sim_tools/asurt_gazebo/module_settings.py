@@ -1,16 +1,13 @@
 """Form-based ASURT module and simulator settings for Gazebo."""
 from dataclasses import replace
-import json
-import os
 from pathlib import Path
 import shlex
-import shutil
-import subprocess
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from .session import CAMERA_MODELS, PERCEPTION, REFERENCE, VEHICLE_REFERENCE, Module, json_get, json_save
+from .session import CAMERA_MODELS, PERCEPTION, REFERENCE, VEHICLE_REFERENCE, Module
 from .sim_settings import MODES, SPAWN_KEYS
+from .updates import CHANNELS
 
 FIELDS = {
     "id": "Module ID",
@@ -52,89 +49,28 @@ class ModuleSettings:
         self.refresh()
 
     def update_panel(self, panel):
-        preference = self.session.config / "updates.json"
-        tag = os.environ.get("ASURT_GAZEBO_INSTALLED_TAG", "")
-        default = "Testing" if tag.startswith("gazebo-testing-") else "Release"
-        stored = json_get(preference, {}).get("channel", default)
-        channel = tk.StringVar(panel, value=stored if stored in {"Testing", "Release"} else default)
-        status = tk.StringVar(panel, value=f"Installed {tag}" if tag else "Updates are available from an installer-managed copy.")
-        launcher = os.environ.get("ASURT_GAZEBO_LAUNCHER")
-        host = shutil.which("distrobox-host-exec") if os.environ.get("ASURT_GAZEBO_IN_DISTROBOX") else None
-        command = ([host] if host else []) + ([launcher] if launcher else [])
-        available = None
-
+        updates = self.manager.updates
         ttk.Label(panel, text="Update channel").pack(anchor="w")
-        picker = ttk.Combobox(panel, textvariable=channel, values=("Testing", "Release"), state="readonly")
+        picker = ttk.Combobox(panel, textvariable=updates.channel, values=CHANNELS, state="readonly")
         picker.pack(anchor="w", pady=(5, 12))
+        picker.bind("<<ComboboxSelected>>", updates.set_channel)
         actions = ttk.Frame(panel)
         actions.pack(anchor="w")
-        ttk.Label(panel, textvariable=status, wraplength=665).pack(anchor="w", pady=(12, 0))
-
-        def run_update(*args):
-            output = subprocess.run([*command, *args], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    timeout=60)
-            if output.returncode:
-                last_line = output.stdout.strip().splitlines()[-1:] or ["Gazebo updater failed."]
-                raise RuntimeError(last_line[0])
-            return json.loads(output.stdout)
-
-        def set_channel(_event):
-            nonlocal available
-            json_save(preference, {"channel": channel.get()})
-            available = None
-            install.configure(state="disabled")
-            status.set(f"{channel.get()} channel saved.")
-
-        def checked(result):
-            nonlocal available
-            if not panel.winfo_exists() or channel.get().lower() != result["channel"]:
-                return
-            available = result["available"]
-            if available:
-                status.set(f"{available} is available on {channel.get()}. Installed {result['installed']}.")
-                install.configure(state="normal")
-            else:
-                status.set(f"Installed {result['installed']}. No update is available on {channel.get()}.")
-
-        def check():
-            install.configure(state="disabled")
-            selected = channel.get().lower()
-            self.manager.task(lambda: run_update("--check-update", "--channel", selected, "--json"),
-                              on_complete=checked, status=status)
-
-        def install_update():
-            if available:
-                args = ("--update", "--channel", channel.get().lower(), "--expect-tag", available)
-                log = self.session.state / "update.log"
-                try:
-                    with log.open("w") as output:
-                        process = subprocess.Popen([*command, *args], stdin=subprocess.DEVNULL, stdout=output,
-                                                   stderr=subprocess.STDOUT, start_new_session=True)
-                except OSError as exc:
-                    status.set(str(exc))
-                    return
-                for widget in (install, check_button, picker):
-                    widget.configure(state="disabled")
-                status.set(f"Preparing the update. Gazebo will close after validation. Log: {log}")
-
-                def watch_install():
-                    if process.poll() is None:
-                        panel.after(500, watch_install)
-                    elif panel.winfo_exists():
-                        check_button.configure(state="normal")
-                        picker.configure(state="readonly")
-                        install.configure(state="normal")
-                        detail = log.read_text(errors="replace").strip().splitlines()[-1:]
-                        status.set(detail[0] if detail else f"Update ended. See {log}.")
-
-                panel.after(500, watch_install)
-
-        picker.bind("<<ComboboxSelected>>", set_channel)
-        check_button = ttk.Button(actions, text="Check for updates", command=check,
-                                  state="normal" if launcher else "disabled")
-        check_button.pack(side="left")
-        install = ttk.Button(actions, text="Install update", command=install_update, state="disabled")
+        check = ttk.Button(actions, text="Check for updates", command=updates.check)
+        check.pack(side="left")
+        install = ttk.Button(actions, text="Install update", command=updates.install)
         install.pack(side="left", padx=(8, 0))
+        ttk.Label(panel, textvariable=updates.status, wraplength=665).pack(anchor="w", pady=(12, 0))
+
+        def refresh(*_):
+            idle = updates.state.get() == "idle"
+            picker.configure(state="readonly" if idle else "disabled")
+            check.configure(state="normal" if idle and updates.command else "disabled")
+            install.configure(state="normal" if idle and updates.available else "disabled")
+
+        trace = updates.state.trace_add("write", refresh)
+        panel.bind("<Destroy>", lambda _: updates.state.trace_remove("write", trace))
+        refresh()
 
     def camera_panel(self, panel):
         modes = {"YOLO26": "yolo26", "HSV color detection": "hsv", "Off (RGB only)": "off"}
