@@ -49,6 +49,11 @@ jobs:
         with:
           name: gazebo-testing-dist
           path: ${{ runner.temp }}/gazebo-dist
+      - name: Use the Ubuntu archive for the native runner
+        run: |
+          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f \( -name '*.list' -o -name '*.sources' \) \
+            -exec sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} +
       - name: Install the archive and verify bundled dependencies
         run: |
           set -euo pipefail
