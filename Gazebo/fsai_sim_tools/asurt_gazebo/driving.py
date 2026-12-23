@@ -11,7 +11,7 @@ from gz.msgs10.image_pb2 import Image as GazeboImage
 import numpy as np
 from PIL import Image, ImageTk
 
-from .assets import BICYCLE_LOCK_RAD
+from .assets import BICYCLE_LOCK_RAD, SOFTWARE_RENDERING
 from .atmosphere import Atmosphere
 
 VIEWS = {"Chase": "/asurt/driving/chase", "Cockpit": "/asurt/driving/cockpit",
@@ -359,7 +359,9 @@ class DrivingWindow:
         ratio = min(ratios) if self.view == "Overhead" else max(ratios)
         size = (max(1, round(frame.width * ratio)), max(1, round(frame.height * ratio)))
         if (frame.width, frame.height) != size:
-            interpolation = cv2.INTER_AREA if ratio < 1. else cv2.INTER_CUBIC
+            interpolation = cv2.INTER_LINEAR if SOFTWARE_RENDERING else cv2.INTER_CUBIC
+            if ratio < 1.:
+                interpolation = cv2.INTER_AREA
             pixels = cv2.resize(pixels, size, interpolation=interpolation)
         x, y = (width - size[0]) // 2, (height - size[1]) // 2
         self.screen.coords(self.scene, x + size[0] / 2, y + size[1] / 2)

@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 from tempfile import mkdtemp
 import time
@@ -55,7 +56,9 @@ def main():
             return hashlib.sha256(image.data).hexdigest()
 
         results["Chase"] = current_frame()
-        assert (driver.last_frame.width, driver.last_frame.height) == (960, 540)
+        software = os.environ.get("LIBGL_ALWAYS_SOFTWARE", "").lower() in {"1", "true"}
+        size = (640, 360) if software else (960, 540)
+        assert (driver.last_frame.width, driver.last_frame.height) == size
         wait(lambda: driver.hud_bottom > 0)
         assert "km/h" in driver.screen.itemcget(driver.telemetry, "text")
         for view in ("Cockpit", "Overhead", "Chase"):

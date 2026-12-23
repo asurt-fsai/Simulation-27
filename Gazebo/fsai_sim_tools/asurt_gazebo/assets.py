@@ -15,7 +15,9 @@ from .ultra_puck import BEAMS, LIDAR_SAMPLES, LIDAR_VERTICAL_SAMPLES, RAW_SCAN
 
 ASPHALT_CAR_NOSE_X = .2985 + 2.815 / 2
 PHYSICS_STEP_SECONDS = .0125
-DRIVING_CAMERA_RATE = 50
+# Mesa's CPU renderer shares its cores with physics and the command bridge.
+SOFTWARE_RENDERING = os.environ.get("LIBGL_ALWAYS_SOFTWARE", "").lower() in {"1", "true"}
+DRIVING_CAMERA_RATE = 35 if SOFTWARE_RENDERING else 50
 VEHICLE_VISIBILITY = 1 << 9
 SKY_VISIBILITY = 1 << 10
 PUDDLE_VISIBILITY = 1 << 11
@@ -266,7 +268,7 @@ def driving_camera(parent, name, pose, rate, fov="1.36"):
     camera = ET.SubElement(sensor, "camera")
     ET.SubElement(camera, "horizontal_fov").text = fov
     image = ET.SubElement(camera, "image")
-    width, height = 960, 540
+    width, height = (640, 360) if SOFTWARE_RENDERING and name != "overhead" else (960, 540)
     for tag, value in (("width", width), ("height", height), ("format", "R8G8B8")):
         ET.SubElement(image, tag).text = str(value)
     clip = ET.SubElement(camera, "clip")
