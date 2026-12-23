@@ -54,7 +54,9 @@ def newest(channel):
                 continue
             raise
         assets = {asset["name"] for asset in release["assets"]}
-        if (release["tag_name"] == tag and release["prerelease"] and not release["draft"]
+        # Existing gazebo-v releases can still carry the old prerelease flag.
+        channel_matches = channel == "release" or release["prerelease"]
+        if (release["tag_name"] == tag and channel_matches and not release["draft"]
                 and {INSTALLER, MANIFEST, BUNDLE} <= assets):
             return tag
     return None
