@@ -23,6 +23,8 @@ from std_msgs.msg import Header
 from visualization_msgs.msg import Marker, MarkerArray
 from zed_msgs.msg import Object, ObjectsStamped
 
+from .assets import PHYSICS_STEP_SECONDS
+
 ROOT = "/zed/zed_node"
 COLORS = {"blue": (.03, .18, 1.), "yellow": (1., .9, .02),
           "orange": (1., .35, .02), "large_orange": (1., .25, .01)}
@@ -86,7 +88,10 @@ class ZedDetection(Node):
         self.tracker = ConeTracker()
         self.vehicle_pose = None
         self.pose_at = 0.
-        self.stereo = StereoSynchronizer(max_skew_s=.01, max_pending_per_eye=3)
+        # The eyes activate separately in Gazebo. Allow their render schedules
+        # to be offset by up to two simulation ticks at the 6 Hz capture rate.
+        self.stereo = StereoSynchronizer(max_skew_s=2 * PHYSICS_STEP_SECONDS + 1.e-6,
+                                         max_pending_per_eye=3)
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.future = None
         self.create_subscription(Odometry, "/odom", self.on_odometry, qos_profile_sensor_data)

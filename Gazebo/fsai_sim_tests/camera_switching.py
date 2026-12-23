@@ -1,5 +1,6 @@
 """Exercise the real driving-window camera streams in an isolated session."""
 import argparse
+from collections import deque
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ from types import SimpleNamespace
 import numpy as np
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
+from zed_msgs.msg import ObjectsStamped
 
 from asurt_gazebo.driving import VIEWS
 from asurt_gazebo.manager import Manager
@@ -176,14 +178,28 @@ def main():
         wait(lambda: driver.view == "Cockpit" and not driver.notice.get(), 8.)
         results["missing camera fallback and retry"] = True
 
-        overlays = []
+        overlays = deque(maxlen=1)
+        detections = deque(maxlen=1)
+        eye_stamps = {eye: deque(maxlen=6) for eye in ("left", "right")}
+        for eye, stamps in eye_stamps.items():
+            session.bridge.create_subscription(Image, f"/zed/zed_node/{eye}/image_rect_color",
+                                               lambda item, queue=stamps: queue.append(
+                                                   item.header.stamp.sec + item.header.stamp.nanosec / 1.e9),
+                                               qos_profile_sensor_data)
         session.bridge.create_subscription(Image, "/zed/zed_node/rgb/cones_overlay",
                                            lambda item: overlays.append((item.width, item.height)),
                                            qos_profile_sensor_data)
+        session.bridge.create_subscription(ObjectsStamped, "/zed/zed_node/obj_det/objects",
+                                           detections.append, 10)
         manager.task(session.toggle, "stereo")
         wait(lambda: manager.future is None)
-        wait(lambda: overlays or session.module_status("stereo").startswith("Exited"), 30.)
-        assert overlays and overlays[-1] == (640, 360), session.module_status("stereo")
+        try:
+            wait(lambda: (overlays and detections) or session.module_status("stereo").startswith("Exited"), 30.)
+        except TimeoutError as exc:
+            detail = {eye: list(stamps) for eye, stamps in eye_stamps.items()}
+            log = (session.run / "stereo.log").read_text(errors="replace") if "stereo" in session.processes else ""
+            raise AssertionError(f"ZED published no synchronized overlay. Eye stamps {detail}.\n{log}") from exc
+        assert overlays and detections and overlays[-1] == (640, 360), session.module_status("stereo")
         results["ZED detection overlay in the installed runtime"] = list(overlays[-1])
         print(json.dumps(results, indent=2), flush=True)
         print(evidence, flush=True)
