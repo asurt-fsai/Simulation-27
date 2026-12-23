@@ -4,7 +4,7 @@ ASURT Formula Student AI simulators.
 
 | Simulator | Getting started |
 | --- | --- |
-| **Gazebo Harmonic** | Follow the [Gazebo guide](Gazebo/README.md) and build the ROS packages from `Gazebo/`. |
+| **Gazebo Harmonic** | [Install Gazebo](#install-gazebo) on Ubuntu or Windows. For source builds, follow the [Gazebo guide](Gazebo/README.md). |
 | **CARLA** | Download the installer for your OS from [Simulation-27 Releases](https://github.com/asurt-fsai/Simulation-27/releases/latest). The installer opens FlatAsphalt by default. |
 
 ## Maps, tracks, and ROS topics
@@ -13,6 +13,26 @@ ASURT Formula Student AI simulators.
 - **Silverstone Split** is an optional map for both Release and Testing. Select it in the installer or [download the same map ZIP directly](https://github.com/asurt-fsai/Simulation-27/releases/download/v0.1.25-flat/silverstone-section.zip).
 - Open the [map source and importable tracks](CARLA/Assets/Maps) for Silverstone OpenDRIVE, cone CSV/JSON, and the competition layouts.
 - See the [ROS topic overview](ROS_TOPICS.md) and the [detailed autonomous topic reference](CARLA/Tools/RViz/ROS_TOPICS.md).
+
+## Install Gazebo
+
+Download the installer for your OS from the [Gazebo v0.1.11 release](https://github.com/asurt-fsai/Simulation-27/releases/tag/gazebo-v0.1.11).
+
+On **Ubuntu x86-64**, download [Install-ASURT-Gazebo.sh](https://github.com/asurt-fsai/Simulation-27/releases/download/gazebo-v0.1.11/Install-ASURT-Gazebo.sh) and run it from the download directory.
+
+```bash
+bash Install-ASURT-Gazebo.sh
+```
+
+Ubuntu 22.04 installs natively. Ubuntu 24.04 and 26.04 run the Ubuntu 22.04 Gazebo environment through Distrobox.
+
+On **Windows x64**, download [Install-ASURT-Gazebo.ps1](https://github.com/asurt-fsai/Simulation-27/releases/download/gazebo-v0.1.11/Install-ASURT-Gazebo.ps1) and run it in PowerShell on the Windows host. The installer sets up WSL 2 and Ubuntu 22.04 as needed.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-ASURT-Gazebo.ps1
+```
+
+After installation, open **ASURT Gazebo System Manager** from your desktop. [Gazebo setup and update guide](https://github.com/asurt-fsai/Simulation-27/blob/gazebo-v0.1.11/Gazebo/fsai_sim_tools/README.md#install-and-update)
 
 ## Install CARLA
 
