@@ -234,25 +234,12 @@ install_jammy_packages() {
     sudo apt-get update
     sudo apt-get --no-remove install -y ca-certificates curl gnupg
     if ! apt-cache show ros-humble-ros-base >/dev/null 2>&1; then
-        curl -fsSL --retry 3 https://api.github.com/repos/ros-infrastructure/ros-apt-source/releases/latest -o "$scratch/ros-source.json"
-        ros_source=$(python3 - "$scratch/ros-source.json" <<'PY'
-import json, sys
-with open(sys.argv[1]) as stream:
-    release = json.load(stream)
-url = next(item["browser_download_url"] for item in release["assets"]
-           if item["name"].startswith("ros2-apt-source_") and item["name"].endswith(".jammy_all.deb"))
-if not url.startswith("https://github.com/ros-infrastructure/ros-apt-source/releases/download/"):
-    raise SystemExit("Unexpected ROS repository installer URL.")
-print(url)
-PY
-)
-        curl -fsSL --retry 3 "$ros_source" -o "$scratch/ros2-apt-source.deb"
+        install -m 644 "$source_root/packaging/ros2-apt-source-jammy.deb" "$scratch/ros2-apt-source.deb"
         chmod 755 "$scratch"
         sudo apt-get --no-remove install -y "$scratch/ros2-apt-source.deb"
     fi
     if ! apt-cache show gz-harmonic >/dev/null 2>&1; then
-        curl -fsSL --retry 3 https://packages.osrfoundation.org/gazebo.gpg -o "$scratch/gazebo.gpg"
-        sudo install -m 644 "$scratch/gazebo.gpg" /usr/share/keyrings/asurt-osrf-archive-keyring.gpg
+        sudo install -m 644 "$source_root/packaging/osrf-archive-keyring.gpg" /usr/share/keyrings/asurt-osrf-archive-keyring.gpg
         printf '%s\n' 'deb [arch=amd64 signed-by=/usr/share/keyrings/asurt-osrf-archive-keyring.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable jammy main' |
             sudo tee /etc/apt/sources.list.d/asurt-gazebo.list >/dev/null
     fi
