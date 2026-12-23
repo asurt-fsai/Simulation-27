@@ -1,0 +1,74 @@
+name: Gazebo Testing
+on:
+  pull_request:
+    paths: [Gazebo/**, .github/workflows/gazebo-*.yml]
+  push:
+    branches: [gazebo/testing]
+    paths: [Gazebo/**, .github/workflows/gazebo-*.yml]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a Gazebo Testing prerelease after validation
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: gazebo-testing-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Testing archive
+        run: |
+          set -euo pipefail
+          python3 Gazebo/packaging/build-release.py "$RUNNER_TEMP/gazebo-dist" \
+            --tag "gazebo-testing-$GITHUB_RUN_NUMBER" --commit "$GITHUB_SHA"
+      - name: Install the archive and verify bundled dependencies
+        run: |
+          set -euo pipefail
+          export ASURT_GAZEBO_CONFIG="$RUNNER_TEMP/local-settings"
+          mkdir "$ASURT_GAZEBO_CONFIG"
+          printf '%s\n' '{"local_planner":{"label":"Local planner","group":"Planning","topic":"/path","argv":["/bin/true"]}}' > "$ASURT_GAZEBO_CONFIG/module-sources.json"
+          sha256sum "$ASURT_GAZEBO_CONFIG/module-sources.json" > "$RUNNER_TEMP/local-settings.sha256"
+          "$RUNNER_TEMP/gazebo-dist/Install-ASURT-Gazebo.sh" --prefix "$RUNNER_TEMP/asurt-gazebo" --no-shortcuts
+          sha256sum --check "$RUNNER_TEMP/local-settings.sha256"
+          sudo apt-get --no-remove install -y xvfb xauth
+      - name: Exercise Gazebo driving on an isolated ROS domain
+        run: |
+          set -eo pipefail
+          launcher="$RUNNER_TEMP/asurt-gazebo/bin/asurt-gazebo"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a "$launcher" --exec python3 Gazebo/fsai_sim_tests/camera_switching.py --domain 216
+          xvfb-run -a "$launcher" --exec python3 Gazebo/fsai_sim_tests/keyboard_controls.py --domain 217
+          "$launcher" --exec python3 Gazebo/fsai_sim_tests/manager_smoke.py \
+            "$RUNNER_TEMP/asurt-gazebo/current/Gazebo/fsai_worlds/competition/skidpad_2027_cones.json" --domain 218
+          "$launcher" --exec python3 Gazebo/fsai_sim_tests/handling.py --domain 219
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gazebo-testing-dist
+          path: ${{ runner.temp }}/gazebo-dist/*
+          if-no-files-found: error
+  publish:
+    if: github.repository == 'asurt-fsai/Simulation-27' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/gazebo/testing' && inputs.publish
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gazebo-testing-dist
+          path: dist
+      - name: Publish the verified Testing assets
+        run: |
+          set -euo pipefail
+          tag="gazebo-testing-$GITHUB_RUN_NUMBER"
+          gh release create "$tag" dist/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "ASURT Gazebo Testing $GITHUB_RUN_NUMBER" --prerelease --latest=false \
+            --notes "Gazebo Testing for Ubuntu 22.04 and Distrobox. Run Install-ASURT-Gazebo.sh to install."

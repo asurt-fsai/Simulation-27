@@ -1,0 +1,46 @@
+name: Gazebo Release
+on:
+  workflow_dispatch:
+    inputs:
+      testing_tag:
+        description: Published Gazebo Testing tag to promote
+        required: true
+        type: string
+      release_tag:
+        description: New Gazebo Release tag (gazebo-vX.Y.Z)
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: gazebo-release
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: github.repository == 'asurt-fsai/Simulation-27' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TESTING_TAG: ${{ inputs.testing_tag }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and promote the exact Testing bundle
+        run: |
+          set -euo pipefail
+          [[ "$TESTING_TAG" =~ ^gazebo-testing-[0-9]+$ ]]
+          [[ "$RELEASE_TAG" =~ ^gazebo-v[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          gh release view "$TESTING_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
+            --jq '(.isDraft | not) and .isPrerelease' | grep -qx true
+          git fetch --no-tags --depth=1 origin "refs/tags/$TESTING_TAG:refs/tags/$TESTING_TAG"
+          commit=$(git rev-list -n1 "$TESTING_TAG")
+          candidate=$(mktemp -d)
+          dist=$(mktemp -d)
+          gh release download "$TESTING_TAG" -R "$GITHUB_REPOSITORY" -D "$candidate" \
+            -p Install-ASURT-Gazebo.sh -p ASURT-Gazebo-Linux-x64.tar.gz -p asurt-gazebo-release.json
+          jq -e --arg tag "$TESTING_TAG" '.tag == $tag' "$candidate/asurt-gazebo-release.json" >/dev/null
+          python3 Gazebo/packaging/build-release.py "$dist" --promote "$candidate" --tag "$RELEASE_TAG" --commit "$commit"
+          gh release create "$RELEASE_TAG" "$dist"/* -R "$GITHUB_REPOSITORY" --target "$commit" \
+            --title "ASURT Gazebo ${RELEASE_TAG#gazebo-}" --prerelease --latest=false \
+            --notes "Promoted from $TESTING_TAG. Run Install-ASURT-Gazebo.sh to install."
