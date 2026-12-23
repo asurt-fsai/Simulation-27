@@ -1,0 +1,1303 @@
+<?xml version="1.0"?>
+<sdf version="1.10">
+  <model name="skidpad">
+    <static>true</static>
+    <link name="track_markings">
+          <visual name="start_finish_line">
+            <pose>0 0 0.001 0 0 0</pose>
+            <geometry><box><size>0.12 3.00 0.001</size></box></geometry>
+            <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse></material>
+          </visual>
+          <visual name="gate_lane_line_left">
+            <pose>3.0 1.500 0.001 0 0 0</pose>
+            <geometry><box><size>50.0 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="gate_lane_line_right">
+            <pose>3.0 -1.500 0.001 0 0 0</pose>
+            <geometry><box><size>50.0 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_00">
+            <pose>7.6158 -8.7509 0.001 0 0 1.61988</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_01">
+            <pose>7.5425 -8.0062 0.001 0 0 1.71806</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_02">
+            <pose>7.3965 -7.2723 0.001 0 0 1.81623</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_03">
+            <pose>7.1793 -6.5562 0.001 0 0 1.91441</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_04">
+            <pose>6.8929 -5.8649 0.001 0 0 2.01258</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_05">
+            <pose>6.5402 -5.2050 0.001 0 0 2.11076</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_06">
+            <pose>6.1245 -4.5828 0.001 0 0 2.20893</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_07">
+            <pose>5.6498 -4.0044 0.001 0 0 2.30711</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_08">
+            <pose>5.1206 -3.4752 0.001 0 0 2.40528</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_09">
+            <pose>4.5422 -3.0005 0.001 0 0 2.50346</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_10">
+            <pose>3.9200 -2.5848 0.001 0 0 2.60163</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_11">
+            <pose>3.2601 -2.2321 0.001 0 0 2.69981</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_12">
+            <pose>2.5688 -1.9457 0.001 0 0 2.79798</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_13">
+            <pose>1.8527 -1.7285 0.001 0 0 2.89616</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_14">
+            <pose>1.1188 -1.5825 0.001 0 0 2.99433</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_15">
+            <pose>0.3741 -1.5092 0.001 0 0 3.09251</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_16">
+            <pose>-0.3741 -1.5092 0.001 0 0 3.19068</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_17">
+            <pose>-1.1188 -1.5825 0.001 0 0 3.28885</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_18">
+            <pose>-1.8527 -1.7285 0.001 0 0 3.38703</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_19">
+            <pose>-2.5688 -1.9457 0.001 0 0 3.48520</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_20">
+            <pose>-3.2601 -2.2321 0.001 0 0 3.58338</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_21">
+            <pose>-3.9200 -2.5848 0.001 0 0 3.68155</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_22">
+            <pose>-4.5422 -3.0005 0.001 0 0 3.77973</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_23">
+            <pose>-5.1206 -3.4752 0.001 0 0 3.87790</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_24">
+            <pose>-5.6498 -4.0044 0.001 0 0 3.97608</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_25">
+            <pose>-6.1245 -4.5828 0.001 0 0 4.07425</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_26">
+            <pose>-6.5402 -5.2050 0.001 0 0 4.17243</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_27">
+            <pose>-6.8929 -5.8649 0.001 0 0 4.27060</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_28">
+            <pose>-7.1793 -6.5562 0.001 0 0 4.36878</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_29">
+            <pose>-7.3965 -7.2723 0.001 0 0 4.46695</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_30">
+            <pose>-7.5425 -8.0062 0.001 0 0 4.56513</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_31">
+            <pose>-7.6158 -8.7509 0.001 0 0 4.66330</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_32">
+            <pose>-7.6158 -9.4991 0.001 0 0 4.76148</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_33">
+            <pose>-7.5425 -10.2438 0.001 0 0 4.85965</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_34">
+            <pose>-7.3965 -10.9777 0.001 0 0 4.95783</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_35">
+            <pose>-7.1793 -11.6938 0.001 0 0 5.05600</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_36">
+            <pose>-6.8929 -12.3851 0.001 0 0 5.15418</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_37">
+            <pose>-6.5402 -13.0450 0.001 0 0 5.25235</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_38">
+            <pose>-6.1245 -13.6672 0.001 0 0 5.35052</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_39">
+            <pose>-5.6498 -14.2456 0.001 0 0 5.44870</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_40">
+            <pose>-5.1206 -14.7748 0.001 0 0 5.54687</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_41">
+            <pose>-4.5422 -15.2495 0.001 0 0 5.64505</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_42">
+            <pose>-3.9200 -15.6652 0.001 0 0 5.74322</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_43">
+            <pose>-3.2601 -16.0179 0.001 0 0 5.84140</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_44">
+            <pose>-2.5688 -16.3043 0.001 0 0 5.93957</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_45">
+            <pose>-1.8527 -16.5215 0.001 0 0 6.03775</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_46">
+            <pose>-1.1188 -16.6675 0.001 0 0 6.13592</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_47">
+            <pose>-0.3741 -16.7408 0.001 0 0 6.23410</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_48">
+            <pose>0.3741 -16.7408 0.001 0 0 6.33227</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_49">
+            <pose>1.1188 -16.6675 0.001 0 0 6.43045</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_50">
+            <pose>1.8527 -16.5215 0.001 0 0 6.52862</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_51">
+            <pose>2.5688 -16.3043 0.001 0 0 6.62680</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_52">
+            <pose>3.2601 -16.0179 0.001 0 0 6.72497</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_53">
+            <pose>3.9200 -15.6652 0.001 0 0 6.82315</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_54">
+            <pose>4.5422 -15.2495 0.001 0 0 6.92132</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_55">
+            <pose>5.1206 -14.7748 0.001 0 0 7.01950</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_56">
+            <pose>5.6498 -14.2456 0.001 0 0 7.11767</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_57">
+            <pose>6.1245 -13.6672 0.001 0 0 7.21585</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_58">
+            <pose>6.5402 -13.0450 0.001 0 0 7.31402</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_59">
+            <pose>6.8929 -12.3851 0.001 0 0 7.41220</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_60">
+            <pose>7.1793 -11.6938 0.001 0 0 7.51037</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_61">
+            <pose>7.3965 -10.9777 0.001 0 0 7.60854</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_62">
+            <pose>7.5425 -10.2438 0.001 0 0 7.70672</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_inner_63">
+            <pose>7.6158 -9.4991 0.001 0 0 7.80489</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_00">
+            <pose>10.6122 -8.6037 0.001 0 0 1.61988</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_01">
+            <pose>10.5100 -7.5660 0.001 0 0 1.71806</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_02">
+            <pose>10.3066 -6.5433 0.001 0 0 1.81623</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_03">
+            <pose>10.0039 -5.5455 0.001 0 0 1.91441</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_04">
+            <pose>9.6049 -4.5822 0.001 0 0 2.01258</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_05">
+            <pose>9.1134 -3.6627 0.001 0 0 2.11076</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_06">
+            <pose>8.5341 -2.7957 0.001 0 0 2.20893</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_07">
+            <pose>7.8726 -1.9897 0.001 0 0 2.30711</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_08">
+            <pose>7.1353 -1.2524 0.001 0 0 2.40528</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_09">
+            <pose>6.3293 -0.5909 0.001 0 0 2.50346</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_10">
+            <pose>5.4623 -0.0116 0.001 0 0 2.60163</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_11">
+            <pose>4.5428 0.4799 0.001 0 0 2.69981</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_12">
+            <pose>3.5795 0.8789 0.001 0 0 2.79798</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_13">
+            <pose>2.5817 1.1816 0.001 0 0 2.89616</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_14">
+            <pose>1.5590 1.3850 0.001 0 0 2.99433</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_15">
+            <pose>0.5213 1.4872 0.001 0 0 3.09251</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_16">
+            <pose>-0.5213 1.4872 0.001 0 0 3.19068</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_17">
+            <pose>-1.5590 1.3850 0.001 0 0 3.28885</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_18">
+            <pose>-2.5817 1.1816 0.001 0 0 3.38703</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_19">
+            <pose>-3.5795 0.8789 0.001 0 0 3.48520</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_20">
+            <pose>-4.5428 0.4799 0.001 0 0 3.58338</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_21">
+            <pose>-5.4623 -0.0116 0.001 0 0 3.68155</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_22">
+            <pose>-6.3293 -0.5909 0.001 0 0 3.77973</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_23">
+            <pose>-7.1353 -1.2524 0.001 0 0 3.87790</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_24">
+            <pose>-7.8726 -1.9897 0.001 0 0 3.97608</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_25">
+            <pose>-8.5341 -2.7957 0.001 0 0 4.07425</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_26">
+            <pose>-9.1134 -3.6627 0.001 0 0 4.17243</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_27">
+            <pose>-9.6049 -4.5822 0.001 0 0 4.27060</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_28">
+            <pose>-10.0039 -5.5455 0.001 0 0 4.36878</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_29">
+            <pose>-10.3066 -6.5433 0.001 0 0 4.46695</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_30">
+            <pose>-10.5100 -7.5660 0.001 0 0 4.56513</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_31">
+            <pose>-10.6122 -8.6037 0.001 0 0 4.66330</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_32">
+            <pose>-10.6122 -9.6463 0.001 0 0 4.76148</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_33">
+            <pose>-10.5100 -10.6840 0.001 0 0 4.85965</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_34">
+            <pose>-10.3066 -11.7067 0.001 0 0 4.95783</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_35">
+            <pose>-10.0039 -12.7045 0.001 0 0 5.05600</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_36">
+            <pose>-9.6049 -13.6678 0.001 0 0 5.15418</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_37">
+            <pose>-9.1134 -14.5873 0.001 0 0 5.25235</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_38">
+            <pose>-8.5341 -15.4543 0.001 0 0 5.35052</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_39">
+            <pose>-7.8726 -16.2603 0.001 0 0 5.44870</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_40">
+            <pose>-7.1353 -16.9976 0.001 0 0 5.54687</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_41">
+            <pose>-6.3293 -17.6591 0.001 0 0 5.64505</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_42">
+            <pose>-5.4623 -18.2384 0.001 0 0 5.74322</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_43">
+            <pose>-4.5428 -18.7299 0.001 0 0 5.84140</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_44">
+            <pose>-3.5795 -19.1289 0.001 0 0 5.93957</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_45">
+            <pose>-2.5817 -19.4316 0.001 0 0 6.03775</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_46">
+            <pose>-1.5590 -19.6350 0.001 0 0 6.13592</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_47">
+            <pose>-0.5213 -19.7372 0.001 0 0 6.23410</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_48">
+            <pose>0.5213 -19.7372 0.001 0 0 6.33227</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_49">
+            <pose>1.5590 -19.6350 0.001 0 0 6.43045</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_50">
+            <pose>2.5817 -19.4316 0.001 0 0 6.52862</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_51">
+            <pose>3.5795 -19.1289 0.001 0 0 6.62680</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_52">
+            <pose>4.5428 -18.7299 0.001 0 0 6.72497</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_53">
+            <pose>5.4623 -18.2384 0.001 0 0 6.82315</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_54">
+            <pose>6.3293 -17.6591 0.001 0 0 6.92132</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_55">
+            <pose>7.1353 -16.9976 0.001 0 0 7.01950</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_56">
+            <pose>7.8726 -16.2603 0.001 0 0 7.11767</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_57">
+            <pose>8.5341 -15.4543 0.001 0 0 7.21585</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_58">
+            <pose>9.1134 -14.5873 0.001 0 0 7.31402</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_59">
+            <pose>9.6049 -13.6678 0.001 0 0 7.41220</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_60">
+            <pose>10.0039 -12.7045 0.001 0 0 7.51037</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_61">
+            <pose>10.3066 -11.7067 0.001 0 0 7.60854</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_62">
+            <pose>10.5100 -10.6840 0.001 0 0 7.70672</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_right_outer_63">
+            <pose>10.6122 -9.6463 0.001 0 0 7.80489</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_00">
+            <pose>7.6158 9.4991 0.001 0 0 1.61988</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_01">
+            <pose>7.5425 10.2438 0.001 0 0 1.71806</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_02">
+            <pose>7.3965 10.9777 0.001 0 0 1.81623</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_03">
+            <pose>7.1793 11.6938 0.001 0 0 1.91441</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_04">
+            <pose>6.8929 12.3851 0.001 0 0 2.01258</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_05">
+            <pose>6.5402 13.0450 0.001 0 0 2.11076</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_06">
+            <pose>6.1245 13.6672 0.001 0 0 2.20893</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_07">
+            <pose>5.6498 14.2456 0.001 0 0 2.30711</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_08">
+            <pose>5.1206 14.7748 0.001 0 0 2.40528</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_09">
+            <pose>4.5422 15.2495 0.001 0 0 2.50346</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_10">
+            <pose>3.9200 15.6652 0.001 0 0 2.60163</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_11">
+            <pose>3.2601 16.0179 0.001 0 0 2.69981</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_12">
+            <pose>2.5688 16.3043 0.001 0 0 2.79798</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_13">
+            <pose>1.8527 16.5215 0.001 0 0 2.89616</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_14">
+            <pose>1.1188 16.6675 0.001 0 0 2.99433</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_15">
+            <pose>0.3741 16.7408 0.001 0 0 3.09251</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_16">
+            <pose>-0.3741 16.7408 0.001 0 0 3.19068</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_17">
+            <pose>-1.1188 16.6675 0.001 0 0 3.28885</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_18">
+            <pose>-1.8527 16.5215 0.001 0 0 3.38703</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_19">
+            <pose>-2.5688 16.3043 0.001 0 0 3.48520</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_20">
+            <pose>-3.2601 16.0179 0.001 0 0 3.58338</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_21">
+            <pose>-3.9200 15.6652 0.001 0 0 3.68155</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_22">
+            <pose>-4.5422 15.2495 0.001 0 0 3.77973</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_23">
+            <pose>-5.1206 14.7748 0.001 0 0 3.87790</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_24">
+            <pose>-5.6498 14.2456 0.001 0 0 3.97608</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_25">
+            <pose>-6.1245 13.6672 0.001 0 0 4.07425</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_26">
+            <pose>-6.5402 13.0450 0.001 0 0 4.17243</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_27">
+            <pose>-6.8929 12.3851 0.001 0 0 4.27060</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_28">
+            <pose>-7.1793 11.6938 0.001 0 0 4.36878</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_29">
+            <pose>-7.3965 10.9777 0.001 0 0 4.46695</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_30">
+            <pose>-7.5425 10.2438 0.001 0 0 4.56513</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_31">
+            <pose>-7.6158 9.4991 0.001 0 0 4.66330</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_32">
+            <pose>-7.6158 8.7509 0.001 0 0 4.76148</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_33">
+            <pose>-7.5425 8.0062 0.001 0 0 4.85965</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_34">
+            <pose>-7.3965 7.2723 0.001 0 0 4.95783</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_35">
+            <pose>-7.1793 6.5562 0.001 0 0 5.05600</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_36">
+            <pose>-6.8929 5.8649 0.001 0 0 5.15418</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_37">
+            <pose>-6.5402 5.2050 0.001 0 0 5.25235</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_38">
+            <pose>-6.1245 4.5828 0.001 0 0 5.35052</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_39">
+            <pose>-5.6498 4.0044 0.001 0 0 5.44870</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_40">
+            <pose>-5.1206 3.4752 0.001 0 0 5.54687</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_41">
+            <pose>-4.5422 3.0005 0.001 0 0 5.64505</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_42">
+            <pose>-3.9200 2.5848 0.001 0 0 5.74322</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_43">
+            <pose>-3.2601 2.2321 0.001 0 0 5.84140</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_44">
+            <pose>-2.5688 1.9457 0.001 0 0 5.93957</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_45">
+            <pose>-1.8527 1.7285 0.001 0 0 6.03775</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_46">
+            <pose>-1.1188 1.5825 0.001 0 0 6.13592</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_47">
+            <pose>-0.3741 1.5092 0.001 0 0 6.23410</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_48">
+            <pose>0.3741 1.5092 0.001 0 0 6.33227</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_49">
+            <pose>1.1188 1.5825 0.001 0 0 6.43045</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_50">
+            <pose>1.8527 1.7285 0.001 0 0 6.52862</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_51">
+            <pose>2.5688 1.9457 0.001 0 0 6.62680</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_52">
+            <pose>3.2601 2.2321 0.001 0 0 6.72497</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_53">
+            <pose>3.9200 2.5848 0.001 0 0 6.82315</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_54">
+            <pose>4.5422 3.0005 0.001 0 0 6.92132</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_55">
+            <pose>5.1206 3.4752 0.001 0 0 7.01950</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_56">
+            <pose>5.6498 4.0044 0.001 0 0 7.11767</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_57">
+            <pose>6.1245 4.5828 0.001 0 0 7.21585</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_58">
+            <pose>6.5402 5.2050 0.001 0 0 7.31402</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_59">
+            <pose>6.8929 5.8649 0.001 0 0 7.41220</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_60">
+            <pose>7.1793 6.5562 0.001 0 0 7.51037</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_61">
+            <pose>7.3965 7.2723 0.001 0 0 7.60854</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_62">
+            <pose>7.5425 8.0062 0.001 0 0 7.70672</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_inner_63">
+            <pose>7.6158 8.7509 0.001 0 0 7.80489</pose>
+            <geometry><box><size>0.7583 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_00">
+            <pose>10.6122 9.6463 0.001 0 0 1.61988</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_01">
+            <pose>10.5100 10.6840 0.001 0 0 1.71806</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_02">
+            <pose>10.3066 11.7067 0.001 0 0 1.81623</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_03">
+            <pose>10.0039 12.7045 0.001 0 0 1.91441</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_04">
+            <pose>9.6049 13.6678 0.001 0 0 2.01258</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_05">
+            <pose>9.1134 14.5873 0.001 0 0 2.11076</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_06">
+            <pose>8.5341 15.4543 0.001 0 0 2.20893</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_07">
+            <pose>7.8726 16.2603 0.001 0 0 2.30711</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_08">
+            <pose>7.1353 16.9976 0.001 0 0 2.40528</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_09">
+            <pose>6.3293 17.6591 0.001 0 0 2.50346</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_10">
+            <pose>5.4623 18.2384 0.001 0 0 2.60163</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_11">
+            <pose>4.5428 18.7299 0.001 0 0 2.69981</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_12">
+            <pose>3.5795 19.1289 0.001 0 0 2.79798</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_13">
+            <pose>2.5817 19.4316 0.001 0 0 2.89616</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_14">
+            <pose>1.5590 19.6350 0.001 0 0 2.99433</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_15">
+            <pose>0.5213 19.7372 0.001 0 0 3.09251</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_16">
+            <pose>-0.5213 19.7372 0.001 0 0 3.19068</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_17">
+            <pose>-1.5590 19.6350 0.001 0 0 3.28885</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_18">
+            <pose>-2.5817 19.4316 0.001 0 0 3.38703</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_19">
+            <pose>-3.5795 19.1289 0.001 0 0 3.48520</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_20">
+            <pose>-4.5428 18.7299 0.001 0 0 3.58338</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_21">
+            <pose>-5.4623 18.2384 0.001 0 0 3.68155</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_22">
+            <pose>-6.3293 17.6591 0.001 0 0 3.77973</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_23">
+            <pose>-7.1353 16.9976 0.001 0 0 3.87790</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_24">
+            <pose>-7.8726 16.2603 0.001 0 0 3.97608</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_25">
+            <pose>-8.5341 15.4543 0.001 0 0 4.07425</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_26">
+            <pose>-9.1134 14.5873 0.001 0 0 4.17243</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_27">
+            <pose>-9.6049 13.6678 0.001 0 0 4.27060</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_28">
+            <pose>-10.0039 12.7045 0.001 0 0 4.36878</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_29">
+            <pose>-10.3066 11.7067 0.001 0 0 4.46695</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_30">
+            <pose>-10.5100 10.6840 0.001 0 0 4.56513</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_31">
+            <pose>-10.6122 9.6463 0.001 0 0 4.66330</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_32">
+            <pose>-10.6122 8.6037 0.001 0 0 4.76148</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_33">
+            <pose>-10.5100 7.5660 0.001 0 0 4.85965</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_34">
+            <pose>-10.3066 6.5433 0.001 0 0 4.95783</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_35">
+            <pose>-10.0039 5.5455 0.001 0 0 5.05600</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_36">
+            <pose>-9.6049 4.5822 0.001 0 0 5.15418</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_37">
+            <pose>-9.1134 3.6627 0.001 0 0 5.25235</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_38">
+            <pose>-8.5341 2.7957 0.001 0 0 5.35052</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_39">
+            <pose>-7.8726 1.9897 0.001 0 0 5.44870</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_40">
+            <pose>-7.1353 1.2524 0.001 0 0 5.54687</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_41">
+            <pose>-6.3293 0.5909 0.001 0 0 5.64505</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_42">
+            <pose>-5.4623 0.0116 0.001 0 0 5.74322</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_43">
+            <pose>-4.5428 -0.4799 0.001 0 0 5.84140</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_44">
+            <pose>-3.5795 -0.8789 0.001 0 0 5.93957</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_45">
+            <pose>-2.5817 -1.1816 0.001 0 0 6.03775</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_46">
+            <pose>-1.5590 -1.3850 0.001 0 0 6.13592</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_47">
+            <pose>-0.5213 -1.4872 0.001 0 0 6.23410</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_48">
+            <pose>0.5213 -1.4872 0.001 0 0 6.33227</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_49">
+            <pose>1.5590 -1.3850 0.001 0 0 6.43045</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_50">
+            <pose>2.5817 -1.1816 0.001 0 0 6.52862</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_51">
+            <pose>3.5795 -0.8789 0.001 0 0 6.62680</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_52">
+            <pose>4.5428 -0.4799 0.001 0 0 6.72497</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_53">
+            <pose>5.4623 0.0116 0.001 0 0 6.82315</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_54">
+            <pose>6.3293 0.5909 0.001 0 0 6.92132</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_55">
+            <pose>7.1353 1.2524 0.001 0 0 7.01950</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_56">
+            <pose>7.8726 1.9897 0.001 0 0 7.11767</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_57">
+            <pose>8.5341 2.7957 0.001 0 0 7.21585</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_58">
+            <pose>9.1134 3.6627 0.001 0 0 7.31402</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_59">
+            <pose>9.6049 4.5822 0.001 0 0 7.41220</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_60">
+            <pose>10.0039 5.5455 0.001 0 0 7.51037</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_61">
+            <pose>10.3066 6.5433 0.001 0 0 7.60854</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_62">
+            <pose>10.5100 7.5660 0.001 0 0 7.70672</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+          <visual name="line_left_outer_63">
+            <pose>10.6122 8.6037 0.001 0 0 7.80489</pose>
+            <geometry><box><size>1.0527 0.08 0.001</size></box></geometry>
+            <material><ambient>0.9 0.9 0.9 1</ambient><diffuse>0.9 0.9 0.9 1</diffuse></material>
+          </visual>
+        </link>
+  </model>
+</sdf>

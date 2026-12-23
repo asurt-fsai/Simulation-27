@@ -1,0 +1,501 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="asurt_fsai_car">
+  <!-- SI units, REP 103. Base link origin matches the CARLA vehicle actor. See README.md. -->
+  <link name="base_link">
+    <inertial>
+      <origin xyz="0.298772913541 0.0379178516407 0.138217132926" rpy="0 0 0" />
+      <mass value="279" />
+      <inertia ixx="11.4138990593" ixy="-4.02004474154e-09" ixz="-0.00133959197488" iyy="60.9852325499" iyz="1.42075832943e-06" izz="49.8213334906" />
+    </inertial>
+    <visual name="body">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://asurt_fsai_car/meshes/chassis.obj" />
+      </geometry>
+    </visual>
+    <collision name="body_hull">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://asurt_fsai_car/meshes/chassis_collision.obj" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="front_left_suspension">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.25" />
+      <inertia ixx="0.00270754716981" ixy="0" ixz="0" iyy="0.00281132075472" iyz="0" izz="0.00270754716981" />
+    </inertial>
+  </link>
+  <link name="front_left_carrier">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="5.05" />
+      <inertia ixx="0.0546924528302" ixy="0" ixz="0" iyy="0.0567886792453" iyz="0" izz="0.0546924528302" />
+    </inertial>
+  </link>
+  <link name="front_left_wheel">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="6.2" />
+      <inertia ixx="0.251" ixy="0" ixz="0" iyy="0.476" iyz="0" izz="0.251" />
+    </inertial>
+    <visual name="tire_and_rim">
+      <origin xyz="0.000943177044392 0.00567453503609 0.000652354210615" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://asurt_fsai_car/meshes/front_left.obj" />
+      </geometry>
+    </visual>
+    <!-- Effective rigid tread width calibrated against skidpad body roll. -->
+    <collision name="tire_contact">
+      <origin xyz="0 0 0" rpy="1.57079632679 0 0" />
+      <geometry>
+        <cylinder radius="0.2583683967590332" length="0.17" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="front_left_suspension_joint" type="prismatic">
+    <parent link="base_link" />
+    <child link="front_left_suspension" />
+    <origin xyz="1.0634630987 0.637918180227 0.247711468488" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.02" upper="0.025" effort="20000" velocity="4" />
+    <dynamics damping="939.713949212" friction="0" />
+  </joint>
+  <gazebo reference="front_left_suspension_joint">
+    <springReference>-0.0941982800919056</springReference>
+    <springStiffness>7261.425971181578</springStiffness>
+  </gazebo>
+  <joint name="front_left_steer_joint" type="revolute">
+    <parent link="front_left_suspension" />
+    <child link="front_left_carrier" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.523598775598" upper="0.523598775598" effort="180" velocity="3.14159265359" />
+  </joint>
+  <joint name="front_left_wheel_joint" type="continuous">
+    <parent link="front_left_carrier" />
+    <child link="front_left_wheel" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+    <limit effort="900" velocity="200" />
+    <dynamics damping="0.00600000005215" friction="0" />
+  </joint>
+  <gazebo reference="front_left_wheel">
+    <mu1>1.0</mu1>
+    <mu2>1.0</mu2>
+  </gazebo>
+  <link name="front_right_suspension">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.25" />
+      <inertia ixx="0.00270754716981" ixy="0" ixz="0" iyy="0.00281132075472" iyz="0" izz="0.00270754716981" />
+    </inertial>
+  </link>
+  <link name="front_right_carrier">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="5.05" />
+      <inertia ixx="0.0546924528302" ixy="0" ixz="0" iyy="0.0567886792453" iyz="0" izz="0.0546924528302" />
+    </inertial>
+  </link>
+  <link name="front_right_wheel">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="6.2" />
+      <inertia ixx="0.251" ixy="0" ixz="0" iyy="0.476" iyz="0" izz="0.251" />
+    </inertial>
+    <visual name="tire_and_rim">
+      <origin xyz="0.00136720448732 -0.00787430405617 -0.000548589974642" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://asurt_fsai_car/meshes/front_right.obj" />
+      </geometry>
+    </visual>
+    <collision name="tire_contact">
+      <origin xyz="0 0 0" rpy="1.57079632679 0 0" />
+      <geometry>
+        <cylinder radius="0.2583683967590332" length="0.17" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="front_right_suspension_joint" type="prismatic">
+    <parent link="base_link" />
+    <child link="front_right_suspension" />
+    <origin xyz="1.0634630987 -0.562081819773 0.247711468488" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.02" upper="0.025" effort="20000" velocity="4" />
+    <dynamics damping="939.713949212" friction="0" />
+  </joint>
+  <gazebo reference="front_right_suspension_joint">
+    <springReference>-0.0941982800919056</springReference>
+    <springStiffness>7261.425971181578</springStiffness>
+  </gazebo>
+  <joint name="front_right_steer_joint" type="revolute">
+    <parent link="front_right_suspension" />
+    <child link="front_right_carrier" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.523598775598" upper="0.523598775598" effort="180" velocity="3.14159265359" />
+  </joint>
+  <joint name="front_right_wheel_joint" type="continuous">
+    <parent link="front_right_carrier" />
+    <child link="front_right_wheel" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+    <limit effort="900" velocity="200" />
+    <dynamics damping="0.00600000005215" friction="0" />
+  </joint>
+  <gazebo reference="front_right_wheel">
+    <mu1>1.0</mu1>
+    <mu2>1.0</mu2>
+  </gazebo>
+  <link name="rear_left_suspension">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.25" />
+      <inertia ixx="0.00270754716981" ixy="0" ixz="0" iyy="0.00281132075472" iyz="0" izz="0.00270754716981" />
+    </inertial>
+  </link>
+  <link name="rear_left_carrier">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="5.05" />
+      <inertia ixx="0.0546924528302" ixy="0" ixz="0" iyy="0.0567886792453" iyz="0" izz="0.0546924528302" />
+    </inertial>
+  </link>
+  <link name="rear_left_wheel">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="6.2" />
+      <inertia ixx="0.312249998631" ixy="0" ixz="0" iyy="0.598499997262" iyz="0" izz="0.312249998631" />
+    </inertial>
+    <visual name="tire_and_rim">
+      <origin xyz="-0.00134430140257 0.00567483305931 0.000546481460333" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://asurt_fsai_car/meshes/rear_left.obj" />
+      </geometry>
+    </visual>
+    <collision name="tire_contact">
+      <origin xyz="0 0 0" rpy="1.57079632679 0 0" />
+      <geometry>
+        <cylinder radius="0.2583683967590332" length="0.17" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="rear_left_suspension_joint" type="prismatic">
+    <parent link="base_link" />
+    <child link="rear_left_suspension" />
+    <origin xyz="-0.466536901295 0.637918180227 0.247711468488" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.02" upper="0.025" effort="20000" velocity="4" />
+    <dynamics damping="903.815888251" friction="0" />
+  </joint>
+  <gazebo reference="rear_left_suspension_joint">
+    <springReference>-0.09793967880498504</springReference>
+    <springStiffness>6984.031863755553</springStiffness>
+  </gazebo>
+  <joint name="rear_left_steer_joint" type="revolute">
+    <parent link="rear_left_suspension" />
+    <child link="rear_left_carrier" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.523598775598" upper="0.523598775598" effort="180" velocity="3.14159265359" />
+  </joint>
+  <joint name="rear_left_wheel_joint" type="continuous">
+    <parent link="rear_left_carrier" />
+    <child link="rear_left_wheel" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+    <limit effort="900" velocity="200" />
+    <dynamics damping="0.00600000005215" friction="0" />
+  </joint>
+  <gazebo reference="rear_left_wheel">
+    <mu1>1.0</mu1>
+    <mu2>1.0</mu2>
+  </gazebo>
+  <link name="rear_right_suspension">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.25" />
+      <inertia ixx="0.00270754716981" ixy="0" ixz="0" iyy="0.00281132075472" iyz="0" izz="0.00270754716981" />
+    </inertial>
+  </link>
+  <link name="rear_right_carrier">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="5.05" />
+      <inertia ixx="0.0546924528302" ixy="0" ixz="0" iyy="0.0567886792453" iyz="0" izz="0.0546924528302" />
+    </inertial>
+  </link>
+  <link name="rear_right_wheel">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="6.2" />
+      <inertia ixx="0.312249998631" ixy="0" ixz="0" iyy="0.598499997262" iyz="0" izz="0.312249998631" />
+    </inertial>
+    <visual name="tire_and_rim">
+      <origin xyz="-0.000966080129147 -0.00347506403923 -0.000650245696306" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://asurt_fsai_car/meshes/rear_right.obj" />
+      </geometry>
+    </visual>
+    <collision name="tire_contact">
+      <origin xyz="0 0 0" rpy="1.57079632679 0 0" />
+      <geometry>
+        <cylinder radius="0.2583683967590332" length="0.17" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="rear_right_suspension_joint" type="prismatic">
+    <parent link="base_link" />
+    <child link="rear_right_suspension" />
+    <origin xyz="-0.466536901295 -0.562081819773 0.247711468488" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.02" upper="0.025" effort="20000" velocity="4" />
+    <dynamics damping="903.815888251" friction="0" />
+  </joint>
+  <gazebo reference="rear_right_suspension_joint">
+    <springReference>-0.09793967880498504</springReference>
+    <springStiffness>6984.031863755553</springStiffness>
+  </gazebo>
+  <joint name="rear_right_steer_joint" type="revolute">
+    <parent link="rear_right_suspension" />
+    <child link="rear_right_carrier" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.523598775598" upper="0.523598775598" effort="180" velocity="3.14159265359" />
+  </joint>
+  <joint name="rear_right_wheel_joint" type="continuous">
+    <parent link="rear_right_carrier" />
+    <child link="rear_right_wheel" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+    <limit effort="900" velocity="200" />
+    <dynamics damping="0.00600000005215" friction="0" />
+  </joint>
+  <gazebo reference="rear_right_wheel">
+    <mu1>1.0</mu1>
+    <mu2>1.0</mu2>
+  </gazebo>
+  <link name="imu_link" />
+  <joint name="imu_link_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="imu_link" />
+    <origin xyz="0 -0 0" rpy="0 -0 -0" />
+  </joint>
+  <gazebo reference="imu_link">
+    <sensor name="imu" type="imu">
+      <always_on>true</always_on>
+      <update_rate>50.0</update_rate>
+      <topic>/imu</topic>
+      <gz_frame_id>imu_link</gz_frame_id>
+    </sensor>
+  </gazebo>
+  <link name="gps_link" />
+  <joint name="gps_link_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="gps_link" />
+    <origin xyz="0 -0 0" rpy="0 -0 -0" />
+  </joint>
+  <gazebo reference="gps_link">
+    <sensor name="navsat" type="navsat">
+      <always_on>true</always_on>
+      <update_rate>50.0</update_rate>
+      <topic>/gps/fix</topic>
+      <gz_frame_id>gps_link</gz_frame_id>
+    </sensor>
+  </gazebo>
+  <link name="zed_left_camera_frame" />
+  <joint name="zed_left_camera_frame_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="zed_left_camera_frame" />
+    <origin xyz="0.4561834931 0.0808417531 0.7304209471" rpy="0 0 0" />
+  </joint>
+  <link name="zed_left_camera_optical_frame" />
+  <joint name="zed_left_camera_optical_frame_joint" type="fixed">
+    <parent link="zed_left_camera_frame" />
+    <child link="zed_left_camera_optical_frame" />
+    <origin xyz="0 0 0" rpy="-1.57079632679 0 -1.57079632679" />
+  </joint>
+  <gazebo reference="zed_left_camera_frame">
+    <sensor name="zed_left" type="camera">
+      <always_on>true</always_on>
+      <update_rate>6.0</update_rate>
+      <topic>/zed/zed_node/left/image_rect_color</topic>
+      <gz_frame_id>zed_left_camera_optical_frame</gz_frame_id>
+      <camera>
+        <horizontal_fov>1.9198621771937625</horizontal_fov>
+        <image>
+          <width>640</width>
+          <height>360</height>
+          <format>R8G8B8</format>
+        </image>
+        <clip>
+          <near>0.05</near>
+          <far>200</far>
+        </clip>
+        <camera_info_topic>/zed/zed_node/left/camera_info</camera_info_topic>
+      </camera>
+    </sensor>
+  </gazebo>
+  <link name="zed_right_camera_frame" />
+  <joint name="zed_right_camera_frame_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="zed_right_camera_frame" />
+    <origin xyz="0.4561834931 -0.0391582469 0.7304209471" rpy="0 0 0" />
+  </joint>
+  <link name="zed_right_camera_optical_frame" />
+  <joint name="zed_right_camera_optical_frame_joint" type="fixed">
+    <parent link="zed_right_camera_frame" />
+    <child link="zed_right_camera_optical_frame" />
+    <origin xyz="0 0 0" rpy="-1.57079632679 0 -1.57079632679" />
+  </joint>
+  <gazebo reference="zed_right_camera_frame">
+    <sensor name="zed_right" type="camera">
+      <always_on>true</always_on>
+      <update_rate>6.0</update_rate>
+      <topic>/zed/zed_node/right/image_rect_color</topic>
+      <gz_frame_id>zed_right_camera_optical_frame</gz_frame_id>
+      <camera>
+        <horizontal_fov>1.9198621771937625</horizontal_fov>
+        <image>
+          <width>640</width>
+          <height>360</height>
+          <format>R8G8B8</format>
+        </image>
+        <clip>
+          <near>0.05</near>
+          <far>200</far>
+        </clip>
+        <camera_info_topic>/zed/zed_node/right/camera_info</camera_info_topic>
+      </camera>
+    </sensor>
+  </gazebo>
+  <link name="velodyne" />
+  <joint name="velodyne_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="velodyne" />
+    <origin xyz="0.3755355179 0.0100316303 0.6965517998" rpy="0 0 0" />
+  </joint>
+  <gazebo reference="velodyne">
+    <sensor name="vlp32c" type="gpu_lidar">
+      <always_on>true</always_on>
+      <update_rate>10.0</update_rate>
+      <topic>/velodyne_points</topic>
+      <gz_frame_id>velodyne</gz_frame_id>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>1875</samples>
+            <resolution>1</resolution>
+            <min_angle>-3.141592653589793</min_angle>
+            <max_angle>3.141592653589793</max_angle>
+          </horizontal>
+          <vertical>
+            <samples>32</samples>
+            <resolution>1</resolution>
+            <min_angle>-0.4363323129985824</min_angle>
+            <max_angle>0.2617993877991494</max_angle>
+          </vertical>
+        </scan>
+        <range>
+          <min>0.1</min>
+          <max>200.0</max>
+          <resolution>0.01</resolution>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <mean>0</mean>
+          <stddev>0.02</stddev>
+        </noise>
+      </lidar>
+    </sensor>
+  </gazebo>
+  <gazebo>
+    <plugin name="asurt::Drive" filename="libasurt_fsai_drive.so">
+      <final_drive_ratio>3.5</final_drive_ratio>
+      <service_brake_nm>300.0</service_brake_nm>
+      <handbrake_nm>500.0</handbrake_nm>
+      <park_settle_speed_mps>0.50</park_settle_speed_mps>
+      <drag_area_m2>0.22883</drag_area_m2>
+      <command_timeout_s>0.5</command_timeout_s>
+      <steering_rate_limit_rad_s>2.5</steering_rate_limit_rad_s>
+      <steering_position_gain>18</steering_position_gain>
+      <motor>
+        <type>Saietta 119R-68</type>
+        <!-- Testing 61 single motor, full 13-point shaft curve (intended calibration): single motor modelled as count 2 x half torque (plugin requires count 2) -->
+        <count>2</count>
+        <max_rpm>4000.0</max_rpm>
+        <motor_inertia_kg_m2_each>0.009999999776482582</motor_inertia_kg_m2_each>
+        <electrical_rating_w_each>5000</electrical_rating_w_each>
+        <damping_full_throttle>0.0003000000142492354</damping_full_throttle>
+        <damping_zero_throttle>0.014999999664723873</damping_zero_throttle>
+        <point>0 27.85</point>
+        <point>1050 20</point>
+        <point>1200 17.65</point>
+        <point>1400 15.15</point>
+        <point>1575 13.45</point>
+        <point>1750 12.1</point>
+        <point>1925 11</point>
+        <point>2100 10.1</point>
+        <point>2275 9.3</point>
+        <point>2450 7.15</point>
+        <point>2800 4.285</point>
+        <point>3150 1.43</point>
+        <point>4000 0.05</point>
+      </motor>
+      <steering_point>0 0 -0 -0 -0 -0</steering_point>
+      <steering_point>0 0.1 0.0523598775598 0.050276815373 -0 -0</steering_point>
+      <steering_point>0 0.2 0.10471975512 0.0967248040468 -0 -0</steering_point>
+      <steering_point>0 0.3 0.157079632679 0.139813210844 -0 -0</steering_point>
+      <steering_point>0 0.4 0.209439510239 0.179961962174 -0 -0</steering_point>
+      <steering_point>0 0.5 0.261799387799 0.217543659239 -0 -0</steering_point>
+      <steering_point>0 0.6 0.314159265359 0.252887718422 -0 -0</steering_point>
+      <steering_point>0 0.7 0.366519142919 0.286284723888 -0 -0</steering_point>
+      <steering_point>0 0.8 0.418879020479 0.317991454299 -0 -0</steering_point>
+      <steering_point>0 0.9 0.471238898038 0.348235310323 -0 -0</steering_point>
+      <steering_point>0 1 0.523598775598 0.377218592335 -0 -0</steering_point>
+      <steering_point>1 0 -0 -0 -0 -0</steering_point>
+      <steering_point>1 0.1 0.0523598775598 0.050276815373 -0 -0</steering_point>
+      <steering_point>1 0.2 0.10471975512 0.0967248040468 -0 -0</steering_point>
+      <steering_point>1 0.3 0.157079632679 0.139813210844 -0 -0</steering_point>
+      <steering_point>1 0.4 0.209439510239 0.179961962174 -0 -0</steering_point>
+      <steering_point>1 0.5 0.261799387799 0.217543659239 -0 -0</steering_point>
+      <steering_point>1 0.6 0.314159265359 0.252887718422 -0 -0</steering_point>
+      <steering_point>1 0.7 0.366519142919 0.286284723888 -0 -0</steering_point>
+      <steering_point>1 0.8 0.418879020479 0.317991454299 -0 -0</steering_point>
+      <steering_point>1 0.9 0.471238898038 0.348235310323 -0 -0</steering_point>
+      <steering_point>1 1 0.523598775598 0.377218592335 -0 -0</steering_point>
+      <steering_point>2 0 -0 -0 0 0</steering_point>
+      <steering_point>2 0.1 0.0512972388342 0.0534674280005 -0.0512972388342 -0.0534674280005</steering_point>
+      <steering_point>2 0.2 0.100564208489 0.10923210708 -0.100564208489 -0.10923210708</steering_point>
+      <steering_point>2 0.3 0.14794810271 0.167401296051 -0.14794810271 -0.167401296051</steering_point>
+      <steering_point>2 0.4 0.193599161234 0.228054007574 -0.193599161234 -0.228054007574</steering_point>
+      <steering_point>2 0.5 0.237667419898 0.291231479034 -0.237667419898 -0.291231479034</steering_point>
+      <steering_point>2 0.6 0.280300734077 0.356926736278 -0.280300734077 -0.356926736278</steering_point>
+      <steering_point>2 0.7 0.321643014338 0.425074232254 -0.321643014338 -0.425074232254</steering_point>
+      <steering_point>2 0.8 0.361833677165 0.495540376143 -0.361833677165 -0.495540376143</steering_point>
+      <steering_point>2 0.9 0.401007079035 0.523598775598 -0.401007079035 -0.523598775598</steering_point>
+      <steering_point>2 1 0.439292483129 0.523598775598 -0.439292483129 -0.523598775598</steering_point>
+      <steering_point>3 0 -0 -0 -0 -0</steering_point>
+      <steering_point>3 0.1 0.0523598775598 0.0523598775598 0.0523598775598 0.0523598775598</steering_point>
+      <steering_point>3 0.2 0.10471975512 0.10471975512 0.10471975512 0.10471975512</steering_point>
+      <steering_point>3 0.3 0.157079632679 0.157079632679 0.157079632679 0.157079632679</steering_point>
+      <steering_point>3 0.4 0.209439510239 0.209439510239 0.209439510239 0.209439510239</steering_point>
+      <steering_point>3 0.5 0.261799387799 0.261799387799 0.261799387799 0.261799387799</steering_point>
+      <steering_point>3 0.6 0.314159265359 0.314159265359 0.314159265359 0.314159265359</steering_point>
+      <steering_point>3 0.7 0.366519142919 0.366519142919 0.366519142919 0.366519142919</steering_point>
+      <steering_point>3 0.8 0.418879020479 0.418879020479 0.418879020479 0.418879020479</steering_point>
+      <steering_point>3 0.9 0.471238898038 0.471238898038 0.471238898038 0.471238898038</steering_point>
+      <steering_point>3 1 0.523598775598 0.523598775598 0.523598775598 0.523598775598</steering_point>
+    </plugin>
+    <plugin name="gz::sim::systems::JointStatePublisher" filename="gz-sim-joint-state-publisher-system" />
+    <plugin name="gz::sim::systems::OdometryPublisher" filename="gz-sim-odometry-publisher-system">
+      <odom_frame>map</odom_frame>
+      <robot_base_frame>base_link</robot_base_frame>
+      <odom_topic>/odom</odom_topic>
+      <odom_publish_frequency>50.0</odom_publish_frequency>
+      <dimensions>3</dimensions>
+    </plugin>
+  </gazebo>
+</robot>

@@ -1,0 +1,175 @@
+"""Exercise the real driving-window camera streams in an isolated session."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from tempfile import mkdtemp
+import time
+import tkinter as tk
+from types import SimpleNamespace
+
+import numpy as np
+
+from asurt_gazebo.driving import VIEWS
+from asurt_gazebo.manager import Manager
+from asurt_gazebo.session import Session
+from asurt_gazebo.track_importer import COMPETITION_TRACKS, TrackImporter
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--domain", type=int, default=216)
+    parser.add_argument("--track", type=Path, default=COMPETITION_TRACKS["2027 Acceleration"])
+    args = parser.parse_args()
+    evidence = Path(mkdtemp(prefix="asurt-camera-switch-"))
+    root = tk.Tk()
+    session = Session(args.domain, evidence / "config", evidence / "runs")
+    manager = Manager(root, session)
+    errors = []
+    root.report_callback_exception = lambda kind, error, trace: errors.append(error)
+
+    def wait(predicate, timeout=20.):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            root.update()
+            if errors:
+                raise errors[0]
+            if predicate():
+                return
+            time.sleep(.004)
+        raise TimeoutError(manager.info.get())
+
+    results = {}
+    try:
+        manager.start_gazebo()
+        wait(lambda: manager.future is None, 50.)
+        assert session.running, manager.info.get()
+        driver = manager.windows["driving"].driver
+        wait(lambda: driver.last_frame is not None)
+
+        def current_frame():
+            image = driver.last_frame
+            assert len(image.data) == image.height * image.step
+            return hashlib.sha256(image.data).hexdigest()
+
+        results["Chase"] = current_frame()
+        for view in ("Cockpit", "Overhead", "Chase"):
+            began = time.monotonic()
+            previous = driver.last_frame
+            driver.view_button.invoke()
+            wait(lambda: driver.view == view and driver.last_frame is not previous, 8.)
+            results[view] = current_frame()
+            results[f"{view} switch seconds"] = round(time.monotonic() - began, 3)
+            assert not driver.video.pending and not driver.notice.get()
+            assert list(driver.video.subscriptions) == [view]
+        assert len({results[name] for name in VIEWS}) == len(VIEWS)
+
+        importer = TrackImporter(tk.Toplevel(root), manager)
+        previous = driver.last_frame
+        previous_hud = driver.last_hud_at
+        dialog = f"{importer.root}.__tk_filedialog"
+        picker_focus = []
+
+        def select_track():
+            entry = root.tk.call("set", "::tk::dialog::file::__tk_filedialog(ent)")
+            root.tk.call("focus", "-force", entry)
+
+            def submit():
+                picker_focus.append(str(root.tk.call("focus", "-displayof", driver.screen)))
+                root.tk.call(entry, "delete", 0, "end")
+                root.tk.call(entry, "insert", 0, str(args.track.resolve()))
+                root.tk.call("::tk::dialog::file::ActivateEnt", dialog)
+
+            root.after(250, submit)
+
+        root.after(50, select_track)
+        cancel_picker = root.after(5000, lambda: root.tk.call("::tk::dialog::file::CancelCmd", dialog))
+        try:
+            importer.choose_file()
+        finally:
+            root.after_cancel(cancel_picker)
+        if errors:
+            raise errors[0]
+        assert picker_focus and picker_focus[0].startswith(dialog + ".")
+        assert importer.cones and driver.last_frame is not previous and driver.last_hud_at > previous_hud
+        results["frames and HUD updated while the native file picker had focus"] = True
+        importer.ox.set("-85")
+        importer.perform("spawn")
+        wait(lambda: manager.future is None)
+        assert session.owned_cones and driver.view == "Chase" and not driver.video.pending
+        # Leave the original parking position with the steering and wheels under load.
+        driver.screen.focus_force()
+        driver.mode_button.invoke()
+        wait(lambda: driver.screen.focus_get() == driver.screen and not session.bridge.braked)
+        initial_x = session.bridge.odom.pose.pose.position.x
+        driver.press(SimpleNamespace(keysym="w"))
+        driver.press(SimpleNamespace(keysym="a"))
+        wait(lambda: session.bridge.odom.pose.pose.position.x > initial_x + 1.)
+        previous = driver.last_frame
+        importer.perform("place-car")
+        wait(lambda: manager.future is None)
+        assert "Car placed" in importer.feedback.get(), importer.feedback.get()
+        wait(lambda: driver.last_frame is not previous)
+        assert manager.windows["driving"].driver is driver
+        assert driver.view == "Chase" and not driver.video.pending
+
+        def cones_visible():
+            frame = driver.last_frame
+            rows = np.frombuffer(frame.data, dtype=np.uint8).reshape(frame.height, frame.step)
+            rgb = rows[frame.height // 3:, :frame.width * 3].reshape(-1, 3).astype(float)
+            if frame.pixel_format_type == 8:
+                rgb = rgb[:, ::-1]
+            red, green, blue = rgb.T
+            return (np.count_nonzero((blue > 70) & (blue > 1.5 * green) & (blue > 1.5 * red)) > 8
+                    and np.count_nonzero((red > 70) & (green > 60) & (blue < .65 * green)) > 8)
+
+        wait(cones_visible)
+        results["blue and yellow cones visible in Chase after placement"] = True
+        manager.close_driving_window()
+        importer.perform("place-car")
+        wait(lambda: manager.future is None)
+        assert "Car placed" in importer.feedback.get(), importer.feedback.get()
+        driver = manager.windows["driving"].driver
+        wait(lambda: driver.last_frame is not None)
+        assert driver.view == "Chase"
+        results["placement restored a closed driving window"] = True
+        driver.select_view("Overhead")
+        wait(lambda: driver.view == "Overhead" and not driver.notice.get(), 8.)
+        driver.press(SimpleNamespace(keysym="Tab"))
+        driver.held.discard("tab")
+        wait(lambda: driver.view == "Chase" and not driver.notice.get(), 8.)
+
+        driver.select_view("Cockpit")
+        driver.select_view("Overhead")
+        driver.select_view("Chase")
+        assert not driver.video.pending and driver.view == "Chase"
+        assert list(driver.video.subscriptions) == ["Chase"]
+        results["imported cones"] = len(session.owned_cones)
+        results["rapid switching settled"] = driver.view
+
+        # Model a requested camera with no publisher without altering any real
+        # camera, then exercise recovery through the same driving-window button.
+        cockpit_topic = VIEWS["Cockpit"]
+        VIEWS["Cockpit"] = "/asurt/test/unavailable_camera"
+        try:
+            driver.view_button.invoke()
+            wait(lambda: "camera unavailable" in driver.notice.get(), 9.)
+            assert driver.view == "Chase" and not driver.video.pending
+        finally:
+            VIEWS["Cockpit"] = cockpit_topic
+        driver.view_button.invoke()
+        wait(lambda: driver.view == "Cockpit" and not driver.notice.get(), 8.)
+        results["missing camera fallback and retry"] = True
+        print(json.dumps(results, indent=2), flush=True)
+        print(evidence, flush=True)
+    finally:
+        (evidence / "results.json").write_text(json.dumps(results, indent=2) + "\n")
+        manager.worker.shutdown()
+        session.close()
+        manager.endpoint.close()
+        manager.resources.stop.set()
+        root.destroy()
+
+
+if __name__ == "__main__":
+    main()

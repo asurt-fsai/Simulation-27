@@ -1,0 +1,41 @@
+skidPadPathPlannerNode:
+  ros__parameters:
+    # CARLA bridge publishes /clock; run planner on simulation time.
+    use_sim_time: true
+
+    # --- ASURT CARLA ROS 2 topics (v0.1.69-flat) ----------------------------
+    pathTopic: "/planning/skidpad/path"        # nav_msgs/Path (frame: "map")
+    conesTopic: "/map/global_cones"            # asurt_msgs/LandmarkArray (frame: "map", or "base_link" for /perception_landmarks)
+    stateTopic: "/odom"                        # nav_msgs/Odometry ("map" -> "base_link")
+    markersTopic: "/planning/skidpad/markers"  # visualization_msgs/MarkerArray (RViz)
+    statusTopic: "/planning/skidpad/status"    # std_msgs/String (JSON)
+
+    # Optional proposed shared planner topic. Set to "/planning/path" ONLY if your
+    # controller reads /planning/path instead of /planning/skidpad/path.
+    sharedPathTopic: ""
+
+    # "landmark_array" (CARLA LandmarkArray) or "marker_array" (MarkerArray)
+    conesMsgType: "landmark_array"
+    mapFrame: "map"
+    baseFrame: "base_link"
+
+    # --- Skidpad frame alignment --------------------------------------------
+    # SendPath expects start=(0,0) facing +x, crossing=(15,0), centers=(15,+/-9.125).
+    #   "first_odom": anchor local skidpad frame at the first /odom pose (spawn at skidpad start)
+    #   "fixed":      anchor local skidpad frame at fixedStartPose [x, y, yaw_rad] in map
+    #   "none":       map frame is already SendPath's canonical frame
+    startPoseMode: "first_odom"
+    fixedStartPose: [0.0, 0.0, 0.0]
+
+    # --- Runtime & FSUK 2027 D4.1 geometry settings -------------------------
+    # FSUK 2027 D4.1: centres 18.25 m apart (±9.125 m), inner Ø15.25 m (R=7.625 m),
+    # outer Ø21.25 m (R=10.625 m), 3.00 m driving path & tangent entry/exit gates.
+    # D4.1.3 & D4.1.4 place the 16 inner cones inside the Ø15.25 m line and the 13 outer
+    # cones outside the Ø21.25 m line. Use 0.0 m when sim cone centers lie on the lines
+    # (e.g. CARLA), or ~0.14 m (half cone base) on a physical track.
+    coneRadiusOffsetM: 0.0
+    plannerRateHz: 20.0
+    coneRangeM: 0.0             # 0.0 = use all mapped cones; e.g. 25.0 to limit range around ego
+    publishWithoutCones: true   # publish initial entry path before cones arrive
+    resetOnTimeJump: true       # reset SendPath when sim clock restarts
+    resetOnPoseJumpM: 10.0      # reset SendPath when vehicle respawns (0.0 = off)

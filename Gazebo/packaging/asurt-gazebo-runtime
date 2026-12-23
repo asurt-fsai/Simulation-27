@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -eo pipefail
+generation=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+prefix=$(dirname "$(dirname "$generation")")
+source "$generation/runtime.conf"
+export ASURT_GAZEBO_LAUNCHER="$prefix/bin/asurt-gazebo"
+export ASURT_GAZEBO_INSTALLED_TAG="$(cat "$generation/release-tag")"
+if [[ -n "${gazebo_extra_env:-}" ]]; then
+    source "$gazebo_extra_env"
+fi
+export ASURT_RELEASE="$prefix/$gazebo_stack"
+export ASURT_ROOT="$ASURT_RELEASE"
+# The ASURT launcher uses a separate domain variable for planning and tools.
+export ASURT_STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/asurt-gazebo/shared-tools"
+export ASURT_RELEASE_CUDA_ROOT=""
+export ASURT_GAZEBO_CARLA_MESHES="${ASURT_GAZEBO_CARLA_MESHES:-$generation/car}"
+export ASURT_GZ_PLUGIN_DIR="$generation/lib"
+export PYTHONNOUSERSITE=1
+unset PYTHONHOME
+if [[ -z "${gazebo_extra_env:-}" ]]; then unset PYTHONPATH; fi
+source /opt/ros/humble/setup.bash
+source "$ASURT_RELEASE/Simulation/Systems/Common/ROSUnderlays/fs-system-26-test-build/install/local_setup.bash"
+export ASURT_WORKSPACE="$prefix/workspace"
+export GZ_SIM_SYSTEM_PLUGIN_PATH="$generation/lib${GZ_SIM_SYSTEM_PLUGIN_PATH:+:$GZ_SIM_SYSTEM_PLUGIN_PATH}"
+export PYTHONPATH="$generation/Gazebo/fsai_sim_tools${PYTHONPATH:+:$PYTHONPATH}"
+case "${1:-}" in
+    --check) shift; exec /usr/bin/python3 "$generation/check-dependencies.py" "$@" ;;
+    --mcp) shift; exec "$generation/Gazebo/fsai_sim_tools/gazebo-mcp" "$@" ;;
+    --exec) shift; exec "$@" ;;
+    *) exec "$generation/Gazebo/fsai_sim_tools/system-manager" "$@" ;;
+esac

@@ -1,0 +1,22 @@
+# File produced by Open Asset Import Library (http://www.assimp.sf.net)
+# (assimp v5.2.0)
+
+newmtl M_ASURTBlueCone_Body
+Kd 0.0112130269 0.0163992867 0.800962448
+Ka 0 0 0
+Ks 0.0112130269 0.0163992867 0.800962448
+Ke 0 0 0
+Tf 0 0 0
+d 1
+Ns 25
+illum 2
+
+newmtl M_ASURTBlueCone_Stripe
+Kd 1 1 1
+Ka 0 0 0
+Ks 1 1 1
+Ke 0 0 0
+Tf 0 0 0
+d 1
+Ns 25
+illum 2

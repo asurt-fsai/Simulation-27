@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -e
+prefix=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+source "$prefix/bin/launch.conf"
+case "${1:-}" in
+    --version)
+        exec cat "$prefix/current/release-tag"
+        ;;
+    --check-update|--update)
+        action=check
+        if [[ $1 == --update ]]; then action=install; fi
+        shift
+        exec python3 "$prefix/bin/update-gazebo.py" "$action" "$prefix" "$@" -- "${gazebo_install_args[@]}"
+        ;;
+esac
+if [[ $gazebo_mode == distrobox ]]; then
+    export DBX_CONTAINER_MANAGER="$gazebo_engine"
+    export PATH="$prefix/container-tools/bin:$PATH"
+    exec distrobox-enter --name "$gazebo_container" --no-tty --no-workdir -- env ASURT_GAZEBO_IN_DISTROBOX=1 "$prefix/current/asurt-gazebo-runtime" "$@"
+fi
+exec "$prefix/current/asurt-gazebo-runtime" "$@"

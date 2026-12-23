@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -eo pipefail
+tools=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+release="${ASURT_RELEASE:-$HOME/.local/share/asurt/current}"
+if [[ ! -r /opt/ros/humble/setup.bash ]]; then
+    echo "ROS 2 Humble is required." >&2
+    exit 1
+fi
+source /opt/ros/humble/setup.bash
+messages="$release/Simulation/Systems/Common/ROSUnderlays/fs-system-26-test-build/install/local_setup.bash"
+if [[ -r "$messages" ]]; then
+    source "$messages"
+fi
+install_dir="${ASURT_GZ_PLUGIN_DIR:-}"
+if [[ -z "$install_dir" ]]; then
+    if prefix=$(ros2 pkg prefix fsai_gazebo 2>/dev/null); then
+        install_dir="$prefix/lib"
+    else
+        install_dir="$tools/../install/fsai_gazebo/lib"
+    fi
+fi
+export GZ_SIM_SYSTEM_PLUGIN_PATH="$install_dir${GZ_SIM_SYSTEM_PLUGIN_PATH:+:$GZ_SIM_SYSTEM_PLUGIN_PATH}"
+export PYTHONPATH="$tools${PYTHONPATH:+:$PYTHONPATH}"
+exec /usr/bin/python3 -m asurt_gazebo.manager "$@"

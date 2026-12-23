@@ -1,0 +1,80 @@
+<?xml version='1.0' encoding='utf-8'?>
+<sdf version="1.10">
+  <model name="acceleration">
+    <static>true</static>
+    <link name="track_markings">
+      <visual name="lane_line_left">
+        <pose>59.5 1.50 0.001 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>131.0 0.08 0.001</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.9 0.9 0.9 1</ambient>
+          <diffuse>0.9 0.9 0.9 1</diffuse>
+        </material>
+      </visual>
+      <visual name="lane_line_right">
+        <pose>59.5 -1.50 0.001 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>131.0 0.08 0.001</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.9 0.9 0.9 1</ambient>
+          <diffuse>0.9 0.9 0.9 1</diffuse>
+        </material>
+      </visual>
+      <visual name="staging_line">
+        <pose>-0.30 0.0 0.001 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.08 3.00 0.001</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.95 0.80 0.05 1</ambient>
+          <diffuse>0.95 0.80 0.05 1</diffuse>
+        </material>
+      </visual>
+      <visual name="start_line">
+        <pose>0.00 0.0 0.001 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.12 3.00 0.001</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.95 0.95 0.95 1</ambient>
+          <diffuse>0.95 0.95 0.95 1</diffuse>
+        </material>
+      </visual>
+      <visual name="finish_line">
+        <pose>75.00 0.0 0.001 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.12 3.00 0.001</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.95 0.95 0.95 1</ambient>
+          <diffuse>0.95 0.95 0.95 1</diffuse>
+        </material>
+      </visual>
+      <visual name="stop_zone_end_line">
+        <pose>125.00 0.0 0.001 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.15 3.00 0.001</size>
+          </box>
+        </geometry>
+        <material>
+          <ambient>0.95 0.25 0.15 1</ambient>
+          <diffuse>0.95 0.25 0.15 1</diffuse>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

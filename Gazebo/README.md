@@ -17,7 +17,15 @@
   <img src="images/asurt.png" alt="ASURT Logo" height="110"/>
 </p>
 
+Run `bash Install-ASURT-Gazebo.sh` to install the System Manager. See the
+[installer and update guide](fsai_sim_tools/README.md#install-and-update).
+
 ## Purpose
+
+
+**Interactive operation:** [Gazebo System Manager](fsai_sim_tools/README.md)
+covers world selection, live cone-track imports, modular ROS autonomy, weather,
+and the Testing 61 vehicle.
 
 This repository is the simulation integration layer for ASURT's autonomous Formula Student AI work. It owns Gazebo worlds, vehicle simulation assets, physics and collision configuration, sensor simulation, ROS 2 bridging, spawning, launch orchestration, and simulator validation.
 

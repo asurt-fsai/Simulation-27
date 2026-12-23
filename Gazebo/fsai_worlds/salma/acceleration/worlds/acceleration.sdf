@@ -1,0 +1,2982 @@
+<?xml version="1.0"?>
+<sdf version="1.10">
+  <world name="acceleration">
+    <physics name="default_physics" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-apply-link-wrench-system" name="gz::sim::systems::ApplyLinkWrench"/>
+        <!--Weather controller plugins -->
+    <plugin filename="gz-sim-particle-emitter-system" name="gz::sim::systems::ParticleEmitter"/>
+    <plugin filename="libweather-controller-system.so" name="weather_controller::WeatherController">
+ <light_name>sun</light_name>
+      <sun_distance>40</sun_distance>
+    <rain_topic>/weather/rain/0/cmd</rain_topic>
+    <fog_topic>/weather/fog/emitter/cmd</fog_topic>
+    </plugin>
+    <scene>
+  <ambient>0 0 0 1</ambient>
+  <background>0.35 0.7 0.9 1</background>
+  <shadows>true</shadows>
+</scene>
+    <gravity>0 0 -9.81</gravity>
+     <scene>
+  <ambient>0 0 0 1</ambient>
+  <background>0.35 0.7 0.9 1</background>
+  <shadows>true</shadows>
+</scene>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+<!--Weather sun and rain and fog-->
+<model name="sun_visual">
+<static>false</static>
+  <pose>48.3 -9.7 87.0 0 0 0</pose>
+  <link name="link">
+  <gravity>false</gravity>
+    <visual name="core">
+      <cast_shadows>false</cast_shadows>
+      <geometry><sphere><radius>2</radius></sphere></geometry>
+      <material>
+        <ambient>1 0.9 0.2 1</ambient>
+        <diffuse>1 0.9 0.2 1</diffuse>
+        <emissive>1 0.9 0.2 1</emissive>
+      </material>
+    </visual>
+    <visual name="halo_inner">
+      <cast_shadows>false</cast_shadows>
+      <transparency>0.75</transparency>
+      <geometry><sphere><radius>4</radius></sphere></geometry>
+      <material>
+        <ambient>1 0.85 0.2 1</ambient>
+        <diffuse>1 0.85 0.2 1</diffuse>
+        <emissive>1 0.85 0.2 1</emissive>
+      </material>
+    </visual>
+    <visual name="halo_outer">
+      <cast_shadows>false</cast_shadows>
+      <transparency>0.90</transparency>
+      <geometry><sphere><radius>6</radius></sphere></geometry>
+      <material>
+        <ambient>1 0.75 0.2 1</ambient>
+        <diffuse>1 0.75 0.2 1</diffuse>
+        <emissive>1 0.75 0.2 1</emissive>
+      </material>
+    </visual>
+  </link>
+</model>
+       <!-- RAIN: three emitters tile x = -30..30, y = -22..22 (covers both
+         skidpad circles and the entry/exit lanes). Each emitter emits along
+         its local +X, so every model is pitched +90 deg (X -> down).
+         The box size is "20 44 20" on purpose: X and Z are equal, so the
+         covered area is the same whether or not Gazebo rotates the box
+         together with the emitter. Rain starts between z=2 and z=22. -->
+
+<model name="weather_rain">
+  <static>true</static>
+  <pose>0 0 8 0 1.5708 0</pose>
+  <link name="rain_link">
+    <particle_emitter name="rain_emitter" type="box">
+      <topic>/weather/rain/0/cmd</topic>
+      <emitting>false</emitting>
+      <size>46 62 12</size>
+      <particle_size>0.03 0.8 0.03</particle_size>
+      <lifetime>1.5</lifetime>
+      <min_velocity>10</min_velocity>
+      <max_velocity>12</max_velocity>
+      <rate>450</rate>
+      <material>
+        <diffuse>0.65 0.75 0.9 0.7</diffuse>
+        <specular>0.2 0.2 0.2 0.7</specular>
+      </material>
+    </particle_emitter>
+  </link>
+</model>
+
+    <!-- FOG: slow, large, long-lived particles near the ground. For real
+         visuals use the Fuel "Fog Generator" model (soft texture); see the
+         notes in the README. -->
+
+<model name="weather_fog">
+  <static>true</static>
+  <pose>0 0 2 0 0 0</pose>
+  <link name="fog_link">
+    <particle_emitter name="fog_emitter" type="box">
+      <topic>/weather/fog/emitter/cmd</topic>
+      <emitting>false</emitting>
+      <size>50 4 70</size>
+      <particle_size>10 10 10</particle_size>
+      <lifetime>10</lifetime>
+      <min_velocity>0.05</min_velocity>
+      <max_velocity>0.15</max_velocity>
+      <scale_rate>0.2</scale_rate>
+      <rate>8</rate>
+      <material>
+        <diffuse>0.85 0.85 0.88 0.5</diffuse>
+        <specular>0 0 0 1</specular>
+        <pbr>
+          <metal>
+            <albedo_map>asurt-weather:fog.png</albedo_map>
+          </metal>
+        </pbr>
+      </material>
+      <color_range_image>asurt-weather:fogcolors.png</color_range_image>
+    </particle_emitter>
+  </link>
+</model>
+
+    <!-- Ground: friction mu=1.5; asphalt-looking PNG visual (colour only, no normal map) -->
+    <model name="ground_plane">
+      <static>true</static>
+      <pose>60 0 0 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>300 300</size></plane></geometry>
+          <surface>
+            <friction><ode><mu>1.5</mu><mu2>1.5</mu2></ode></friction>
+          </surface>
+        </collision>
+        <visual name="asphalt_visual">
+          <pose>0 0 -0.002 0 0 0</pose>
+          <cast_shadows>false</cast_shadows>
+          <geometry><mesh><uri>model://acceleration/meshes/asphalt_ground.dae</uri></mesh></geometry>
+          <material>
+            <ambient>0.35 0.35 0.35 1</ambient>
+            <diffuse>1 1 1 1</diffuse>
+            <specular>0.03 0.03 0.03 1</specular>
+            <pbr><metal>
+              <albedo_map>model://acceleration/materials/textures/asphalt.png</albedo_map>
+              <metalness>0.0</metalness>
+              <roughness>0.95</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Static track markings -->
+    <include>
+      <uri>model://acceleration</uri>
+      <pose>0 0 0 0 0 0</pose>
+    </include>
+
+    <!-- ===== Dynamic cones: each one is an independent model ===== -->
+    <model name="cone_blue_pre">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>-5.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_run_005">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>5.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_run_010">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>10.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_run_015">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>15.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_run_020">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>20.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_run_025">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>25.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_run_030">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>30.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_run_035">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>35.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_run_040">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>40.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_run_045">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>45.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_run_050">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>50.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_run_055">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>55.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_run_060">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>60.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_run_065">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>65.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_run_070">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>70.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_stop_080">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>80.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_stop_085">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>85.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_stop_090">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>90.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_stop_095">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>95.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_stop_100">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>100.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_stop_105">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>105.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_stop_110">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>110.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_stop_115">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>115.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_blue_stop_120">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>120.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_blue.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_pre">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>-5.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_run_005">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>5.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_run_010">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>10.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_run_015">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>15.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_run_020">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>20.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_run_025">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>25.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_run_030">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>30.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_run_035">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>35.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_run_040">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>40.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_run_045">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>45.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_run_050">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>50.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_run_055">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>55.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_run_060">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>60.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_run_065">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>65.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_run_070">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>70.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_stop_080">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>80.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_stop_085">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>85.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_stop_090">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>90.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_stop_095">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>95.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_stop_100">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>100.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_stop_105">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>105.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_stop_110">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>110.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_stop_115">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>115.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="cone_yellow_stop_120">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>120.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.16250 0 0 0</pose>
+              <mass>0.1800</mass>
+              <inertia>
+                <ixx>0.00216920</ixx>
+                <iyy>0.00216920</iyy>
+                <izz>0.00116964</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_yellow.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.16250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.11400</radius>
+                  <length>0.32500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="start_gate_orange_left">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>0.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.25250 0 0 0</pose>
+              <mass>0.3500</mass>
+              <inertia>
+                <ixx>0.00921503</ixx>
+                <iyy>0.00921503</iyy>
+                <izz>0.00355359</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_orange_large.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.25250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.14250</radius>
+                  <length>0.50500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="start_gate_orange_right">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>0.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.25250 0 0 0</pose>
+              <mass>0.3500</mass>
+              <inertia>
+                <ixx>0.00921503</ixx>
+                <iyy>0.00921503</iyy>
+                <izz>0.00355359</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_orange_large.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.25250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.14250</radius>
+                  <length>0.50500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="finish_gate_orange_left">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>75.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.25250 0 0 0</pose>
+              <mass>0.3500</mass>
+              <inertia>
+                <ixx>0.00921503</ixx>
+                <iyy>0.00921503</iyy>
+                <izz>0.00355359</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_orange_large.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.25250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.14250</radius>
+                  <length>0.50500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="finish_gate_orange_right">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>75.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.25250 0 0 0</pose>
+              <mass>0.3500</mass>
+              <inertia>
+                <ixx>0.00921503</ixx>
+                <iyy>0.00921503</iyy>
+                <izz>0.00355359</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_orange_large.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.25250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.14250</radius>
+                  <length>0.50500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="exit_lane_end_orange_left">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>125.000 1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.25250 0 0 0</pose>
+              <mass>0.3500</mass>
+              <inertia>
+                <ixx>0.00921503</ixx>
+                <iyy>0.00921503</iyy>
+                <izz>0.00355359</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_orange_large.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.25250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.14250</radius>
+                  <length>0.50500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+    <model name="exit_lane_end_orange_right">
+          <static>false</static>
+          <allow_auto_disable>false</allow_auto_disable>
+          <pose>125.000 -1.500 0 0 0 0</pose>
+          <link name="link">
+            <gravity>true</gravity>
+            <inertial>
+              <pose>0 0 0.25250 0 0 0</pose>
+              <mass>0.3500</mass>
+              <inertia>
+                <ixx>0.00921503</ixx>
+                <iyy>0.00921503</iyy>
+                <izz>0.00355359</izz>
+                <ixy>0.00000000</ixy>
+                <ixz>0.00000000</ixz>
+                <iyz>0.00000000</iyz>
+              </inertia>
+            </inertial>
+            <visual name="visual">
+              <geometry>
+                <mesh>
+                  <uri>model://acceleration/meshes/cone_orange_large.dae</uri>
+                </mesh>
+              </geometry>
+            </visual>
+            <collision name="collision">
+              <pose>0 0 0.25250 0 0 0</pose>
+              <geometry>
+                <cylinder>
+                  <radius>0.14250</radius>
+                  <length>0.50500</length>
+                </cylinder>
+              </geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>1.0</mu>
+                    <mu2>1.0</mu2>
+                  </ode>
+                </friction>
+                <contact>
+                  <ode>
+                    <kp>1000000</kp>
+                    <kd>100</kd>
+                    <max_vel>0.1</max_vel>
+                    <min_depth>0.001</min_depth>
+                  </ode>
+                </contact>
+              </surface>
+            </collision>
+          </link>
+        </model>
+
+  </world>
+</sdf>

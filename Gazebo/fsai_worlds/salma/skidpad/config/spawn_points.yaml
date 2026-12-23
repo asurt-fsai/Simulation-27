@@ -1,0 +1,10 @@
+# NOTE: z = 0.35 for all spawn poses (car origin height above ground).
+# Validated car spawn pose for Formula Student Skidpad (Rule D4.3.3)
+# Staged 15.0 m in front of the Start/Finish timing line (x = 0), facing +X
+skidpad:
+  x: -15.0
+  y: 0.0
+  z: 0.35
+  roll: 0.0
+  pitch: 0.0
+  yaw: 0.0

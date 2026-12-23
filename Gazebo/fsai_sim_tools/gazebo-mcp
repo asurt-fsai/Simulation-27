@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -e
+asurt_tools=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+export PYTHONPATH="$asurt_tools${PYTHONPATH:+:$PYTHONPATH}"
+exec /usr/bin/python3 -m asurt_gazebo.mcp_server "$@"
