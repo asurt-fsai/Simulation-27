@@ -17,16 +17,35 @@ concurrency:
   group: gazebo-testing-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  validate:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 35
+  build:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build the Testing archive
+        with:
+          sparse-checkout: Gazebo
+      - name: Build Gazebo installers and archive
         run: |
           set -euo pipefail
           python3 Gazebo/packaging/build-release.py "$RUNNER_TEMP/gazebo-dist" \
             --tag "gazebo-testing-$GITHUB_RUN_NUMBER" --commit "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gazebo-testing-dist
+          path: ${{ runner.temp }}/gazebo-dist/*
+          if-no-files-found: error
+
+  validate:
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: Gazebo
+      - uses: actions/download-artifact@v4
+        with:
+          name: gazebo-testing-dist
+          path: ${{ runner.temp }}/gazebo-dist
       - name: Install the archive and verify bundled dependencies
         run: |
           set -euo pipefail
@@ -34,8 +53,10 @@ jobs:
           mkdir "$ASURT_GAZEBO_CONFIG"
           printf '%s\n' '{"local_planner":{"label":"Local planner","group":"Planning","topic":"/path","argv":["/bin/true"]}}' > "$ASURT_GAZEBO_CONFIG/module-sources.json"
           sha256sum "$ASURT_GAZEBO_CONFIG/module-sources.json" > "$RUNNER_TEMP/local-settings.sha256"
-          "$RUNNER_TEMP/gazebo-dist/Install-ASURT-Gazebo.sh" --prefix "$RUNNER_TEMP/asurt-gazebo" --no-shortcuts
+          bash "$RUNNER_TEMP/gazebo-dist/Install-ASURT-Gazebo.sh" --prefix "$RUNNER_TEMP/asurt-gazebo" --no-shortcuts
           sha256sum --check "$RUNNER_TEMP/local-settings.sha256"
+          launcher="$RUNNER_TEMP/asurt-gazebo/bin/asurt-gazebo"
+          "$launcher" --exec python3 Gazebo/fsai_sim_tests/check_standalone.py
           sudo apt-get --no-remove install -y xvfb xauth
       - name: Exercise Gazebo driving on an isolated ROS domain
         run: |
@@ -47,14 +68,56 @@ jobs:
           "$launcher" --exec python3 Gazebo/fsai_sim_tests/manager_smoke.py \
             "$RUNNER_TEMP/asurt-gazebo/current/Gazebo/fsai_worlds/competition/skidpad_2027_cones.json" --domain 218
           "$launcher" --exec python3 Gazebo/fsai_sim_tests/handling.py --domain 219
-      - uses: actions/upload-artifact@v4
+
+  validate-ubuntu-host:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@v4
         with:
           name: gazebo-testing-dist
-          path: ${{ runner.temp }}/gazebo-dist/*
-          if-no-files-found: error
+          path: ${{ runner.temp }}/gazebo-dist
+      - name: Install and check the Jammy runtime via Distrobox
+        run: |
+          set -euo pipefail
+          prefix="$HOME/.local/share/asurt-gazebo"
+          bash "$RUNNER_TEMP/gazebo-dist/Install-ASURT-Gazebo.sh" --prefix "$prefix" --no-shortcuts
+          launcher="$prefix/bin/asurt-gazebo"
+          "$launcher" --exec bash -c 'source /etc/os-release; test "$ID:$VERSION_ID" = "ubuntu:22.04"'
+          "$launcher" --check
+
+  validate-windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gazebo-testing-dist
+          path: dist
+      - name: Parse the Windows installer and verify its embedded Linux installer
+        shell: powershell
+        run: |
+          $script = (Resolve-Path 'dist/Install-ASURT-Gazebo.ps1').Path
+          $tokens = $null
+          $errors = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$tokens, [ref]$errors)
+          if ($errors) { throw ($errors | Out-String) }
+          $match = [regex]::Match((Get-Content -LiteralPath $script -Raw), '(?m)^\s*\$linuxInstallerBase64 = ''([A-Za-z0-9+/=]+)''\r?$')
+          if (!$match.Success) { throw 'The Windows asset does not embed the Linux installer.' }
+          $extracted = Join-Path $env:RUNNER_TEMP 'Install-ASURT-Gazebo.sh'
+          [IO.File]::WriteAllBytes($extracted, [Convert]::FromBase64String($match.Groups[1].Value))
+          if ((Get-FileHash $extracted).Hash -ne (Get-FileHash 'dist/Install-ASURT-Gazebo.sh').Hash) {
+            throw 'The installers contain different Linux payloads.'
+          }
+
   publish:
     if: github.repository == 'asurt-fsai/Simulation-27' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/gazebo/testing' && inputs.publish
-    needs: validate
+    needs: [validate, validate-ubuntu-host, validate-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -71,4 +134,4 @@ jobs:
           tag="gazebo-testing-$GITHUB_RUN_NUMBER"
           gh release create "$tag" dist/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "ASURT Gazebo Testing $GITHUB_RUN_NUMBER" --prerelease --latest=false \
-            --notes "Gazebo Testing for Ubuntu 22.04 and Distrobox. Run Install-ASURT-Gazebo.sh to install."
+            --notes "Install standalone ASURT Gazebo with Install-ASURT-Gazebo.sh on Ubuntu or Install-ASURT-Gazebo.ps1 on Windows."

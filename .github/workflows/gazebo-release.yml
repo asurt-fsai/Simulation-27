@@ -38,9 +38,9 @@ jobs:
           candidate=$(mktemp -d)
           dist=$(mktemp -d)
           gh release download "$TESTING_TAG" -R "$GITHUB_REPOSITORY" -D "$candidate" \
-            -p Install-ASURT-Gazebo.sh -p ASURT-Gazebo-Linux-x64.tar.gz -p asurt-gazebo-release.json
+            -p 'Install-ASURT-Gazebo.*' -p ASURT-Gazebo-Linux-x64.tar.gz -p asurt-gazebo-release.json
           jq -e --arg tag "$TESTING_TAG" '.tag == $tag' "$candidate/asurt-gazebo-release.json" >/dev/null
           python3 Gazebo/packaging/build-release.py "$dist" --promote "$candidate" --tag "$RELEASE_TAG" --commit "$commit"
           gh release create "$RELEASE_TAG" "$dist"/* -R "$GITHUB_REPOSITORY" --target "$commit" \
             --title "ASURT Gazebo ${RELEASE_TAG#gazebo-}" --prerelease --latest=false \
-            --notes "Promoted from $TESTING_TAG. Run Install-ASURT-Gazebo.sh to install."
+            --notes "Promoted from $TESTING_TAG. Use Install-ASURT-Gazebo.sh on Ubuntu or Install-ASURT-Gazebo.ps1 on Windows."

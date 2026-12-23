@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build a Gazebo candidate or promote its exact bundle to the Release channel."""
 import argparse
+from base64 import b64encode
 import hashlib
 import json
 import re
@@ -12,8 +13,10 @@ from tempfile import TemporaryDirectory
 SOURCE = Path(__file__).resolve().parents[1]
 BUNDLE = "ASURT-Gazebo-Linux-x64.tar.gz"
 INSTALLER = "Install-ASURT-Gazebo.sh"
+WINDOWS = "Install-ASURT-Gazebo.ps1"
 MANIFEST = "asurt-gazebo-release.json"
 TAG_LINE = re.compile(r"^release_tag='([^']+)'$", re.MULTILINE)
+WINDOWS_PAYLOAD = re.compile(r"(?m)^([ \t]*\$linuxInstallerBase64 = )'[^']*'$")
 RELEASE = re.compile(r"gazebo-v\d+\.\d+\.\d+")
 TESTING = re.compile(r"gazebo-testing-\d+")
 
@@ -35,9 +38,10 @@ def build(bundle):
             shutil.copytree(SOURCE / name, staged / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         (staged / "images").mkdir()
         shutil.copy2(SOURCE / "images/asurt.png", staged / "images/asurt.png")
-        for name in (INSTALLER, "README.md"):
+        for name in (INSTALLER, WINDOWS, "README.md"):
             shutil.copy2(SOURCE / name, staged / name)
         subprocess.run(["tar", "--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner",
+                        "--mode=u+rwX,go+rX,go-w",
                         "-czf", str(bundle.resolve()), "-C", temporary, "Gazebo"], check=True)
 
 
@@ -60,6 +64,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     bundle = args.output / BUNDLE
     installer = args.output / INSTALLER
+    windows = (args.promote or SOURCE) / WINDOWS
 
     commit = args.commit
     if args.promote:
@@ -72,6 +77,10 @@ def main():
             raise ValueError("A Testing asset failed its manifest checksum.")
         if args.commit and prior["source_commit"] != args.commit:
             raise ValueError("The Testing manifest does not match the tagged source commit.")
+        if "windows_installer_sha256" in prior and sha256(windows) != prior["windows_installer_sha256"]:
+            raise ValueError("The Windows Testing installer failed its manifest checksum.")
+        if windows.is_file() and "windows_installer_sha256" not in prior:
+            raise ValueError("The Windows Testing installer has no manifest checksum.")
         commit = prior["source_commit"]
         shutil.copy2(args.promote / BUNDLE, bundle)
     else:
@@ -83,6 +92,14 @@ def main():
     installer.chmod(0o755)
     metadata = {"tag": tag, "channel": channel, "source_commit": commit, "bundle": BUNDLE,
                 "bundle_sha256": bundle_hash, "installer_sha256": sha256(installer)}
+    if windows.is_file():
+        embedded = b64encode(installer.read_bytes()).decode("ascii")
+        script, replacements = WINDOWS_PAYLOAD.subn(lambda match: f"{match[1]}'{embedded}'", windows.read_text())
+        if replacements != 1:
+            raise ValueError("The Windows installer must embed exactly one Linux installer.")
+        output = args.output / WINDOWS
+        output.write_text(script)
+        metadata["windows_installer_sha256"] = sha256(output)
     if args.promote:
         metadata["promoted_from"] = prior["tag"]
     (args.output / MANIFEST).write_text(json.dumps(metadata, indent=2) + "\n")
