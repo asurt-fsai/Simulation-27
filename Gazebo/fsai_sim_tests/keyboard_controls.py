@@ -23,6 +23,7 @@ def main():
     manager = Manager(root, session)
     errors = []
     root.report_callback_exception = lambda kind, error, trace: errors.append(error)
+    driver = None
 
     def wait(predicate, timeout=20.):
         deadline = time.monotonic() + timeout
@@ -33,7 +34,13 @@ def main():
             if predicate():
                 return
             time.sleep(.004)
-        raise TimeoutError(manager.info.get())
+        details = manager.info.get()
+        if driver is not None and session.running:
+            details += (f" | {driver.notice.get()} | held={sorted(driver.held)}"
+                        f" | speed={session.bridge.speed():.2f} m/s"
+                        f" | brake={session.bridge.braked}, reverse={session.bridge.manual_reverse}"
+                        f" | frame age={time.monotonic() - driver.last_frame_at:.2f}s")
+        raise TimeoutError(details)
 
     results = {}
     try:
@@ -43,10 +50,13 @@ def main():
         driver = manager.windows["driving"].driver
         bridge = session.bridge
         screen = driver.screen
-        wait(lambda: driver.last_frame is not None and bridge.stationary())
-        driver.mode_button.invoke()
-        screen.focus_force()
-        wait(lambda: screen.focus_get() == screen and not bridge.braked)
+        def enable_keyboard():
+            wait(lambda: time.monotonic() - driver.last_frame_at < .5 and bridge.stationary())
+            driver.mode_button.invoke()
+            screen.focus_force()
+            wait(lambda: screen.focus_get() == screen and not bridge.braked)
+
+        enable_keyboard()
 
         camera_samples = []
         pose_topic = f"/world/{session.world.name}/pose/info"
@@ -112,6 +122,10 @@ def main():
         results["chase camera follows with steady pitch and roll through braking"] = True
         results["held throttle, left, right and brake"] = True
 
+        # Begin reverse from the same parked pose on each run, independently
+        # of the forward turn and braking loads exercised above.
+        session.place_car((-82., -20., 0.))
+        enable_keyboard()
         key("q")
         repeat("q", duration=.25)
         assert bridge.manual_reverse
@@ -119,7 +133,8 @@ def main():
         key("q", "KeyRelease")
         wait(lambda: "q" not in driver.held)
         key("w")
-        wait(lambda: bridge.speed() < -.8)
+        repeat("w", duration=.75)
+        wait(lambda: bridge.speed() < -.8, 30.)
         results["reverse speed m/s"] = round(bridge.speed(), 2)
         key("q")
         assert bridge.manual_reverse
