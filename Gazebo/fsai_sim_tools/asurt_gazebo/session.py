@@ -497,9 +497,10 @@ class Session:
         named = [(f"{prefix}_{i}", cone) for i, cone in enumerate(placed)]
         self.owned_cones = {name for name, _ in named}
         try:
-            self.transport.spawn_course(named)
+            self.transport.spawn_course(named, process=self.server)
         except Exception:
-            self.remove_owned()
+            if self.running:
+                self.remove_owned()
             raise
         self.course = placed
         self.course_is_circuit = is_closed_circuit(placed)
@@ -515,7 +516,7 @@ class Session:
         names = self.transport.models()
         for name in sorted(self.owned_cones & names):
             self.transport.remove(name)
-        self.transport.wait_models(absent=self.owned_cones)
+        self.transport.wait_models(absent=self.owned_cones, process=self.server)
         self.owned_cones.clear()
 
     def clear_track(self):

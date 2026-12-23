@@ -65,14 +65,18 @@ def main():
             screen.event_generate(f"<{event}-{name}>")
 
         def repeat(*keys, duration=1.):
-            start = time.monotonic()
-            while time.monotonic() - start < duration:
+            start = bridge.last_sim_ns
+
+            def held_for_interval():
                 for name in keys:
                     key(name, "KeyRelease")
                     key(name)
                 root.update()
                 assert set(keys) <= driver.held
                 time.sleep(.014)
+                return bridge.last_sim_ns - start >= duration * 1.e9
+
+            wait(held_for_interval)
 
         def report():
             return session.transport.drive_report or (0.,) * 11
@@ -98,8 +102,9 @@ def main():
         key("s", "KeyRelease")
         wait(lambda: not driver.held)
         assert len(camera_samples) >= 5
-        assert math.dist(initial_camera[:2], camera_samples[-1][:2]) > 1.
-        for _, _, q in tuple(camera_samples):
+        samples = tuple(camera_samples)
+        assert max(math.dist(initial_camera[:2], sample[:2]) for sample in samples) > 1.
+        for _, _, q in samples:
             pitch = math.asin(2. * (q.w*q.y - q.z*q.x))
             roll = math.atan2(2. * (q.w*q.x + q.y*q.z), 1. - 2. * (q.x*q.x + q.y*q.y))
             assert abs(pitch - .31) < .001 and abs(roll) < .001

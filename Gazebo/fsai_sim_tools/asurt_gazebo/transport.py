@@ -93,15 +93,19 @@ class Transport:
         self.world_request("create", request, timeout=6000)
         self.wait_models(present=["asurt_fsai_car"])
 
-    def spawn_course(self, named_cones):
-        request = EntityFactory_V()
-        for name, cone in named_cones:
-            request.data.add(sdf=cone_sdf(name, cone), name=name)
-        self.world_request("create_multiple", request, timeout=8000)
-        self.wait_models(present=[name for name, _ in named_cones])
+    def spawn_course(self, named_cones, process=None):
+        # Let the server process and publish each batch before the next scene change.
+        batch_size = 24
+        for first in range(0, len(named_cones), batch_size):
+            batch = named_cones[first:first + batch_size]
+            request = EntityFactory_V()
+            for name, cone in batch:
+                request.data.add(sdf=cone_sdf(name, cone), name=name)
+            self.world_request("create_multiple/blocking", request, timeout=8000)
+            self.wait_models(present=[name for name, _ in batch], process=process)
 
     def remove(self, name):
-        self.world_request("remove", Entity(name=name, type=Entity.MODEL))
+        self.world_request("remove/blocking", Entity(name=name, type=Entity.MODEL))
 
     def pause(self, paused):
         self.world_request("control", WorldControl(pause=paused))
