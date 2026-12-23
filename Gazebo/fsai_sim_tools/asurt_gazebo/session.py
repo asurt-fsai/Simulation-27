@@ -17,8 +17,8 @@ from .assets import WORLDS, WORLDS_BY_ID, authored_cones, prepare_spawn_model, p
 from .tracks import fit_placement, is_closed_circuit, place_track, start_gate
 from . import sim_settings
 
-ASURT = Path(os.environ.get("ASURT_RELEASE", Path(__file__).with_name("bundled")))
-STOCK = ASURT / "libexec/asurt-stock-tools"
+ASURT = Path(os.environ.get("ASURT_GAZEBO_MODULE_ROOT", Path(__file__).with_name("bundled")))
+STOCK = ASURT / "tools"
 PERCEPTION = ASURT / "Simulation/Systems/Perception"
 PERCEPTION_WORKSPACE = PERCEPTION / "Workspace/autonomy_integration"
 LIDAR_CONFIG = PERCEPTION_WORKSPACE / "src/asurt_lidar_perception/config"
@@ -104,10 +104,10 @@ def bundled_modules():
         "lidar": Module("Velodyne VLP-32C Ultra Puck", "Perception", "/velodyne_points"),
         "inertial": Module("Gazebo IMU and GNSS", "Perception", "/imu"),
     }
-    converter = PERCEPTION_WORKSPACE / "run_old_converter.sh"
+    converter = PERCEPTION_WORKSPACE / "install/perception_zed_pkg/lib/perception_zed_pkg/conversion_node"
     if converter.is_file():
         result["zed_converter"] = Module("ZED Legacy Converter", "Perception", "/perception_landmarks",
-                                         ["bash", str(converter)], dependencies=["stereo"])
+                                         [str(converter)], dependencies=["stereo"])
     if (LIDAR_CONFIG / LIDAR_PROFILES["legacy_box"]).is_file():
         result["lidar_cones"] = Module("LiDAR Cone Detection", "Perception", "/filtered_points",
                                       ["ros2", "run", "asurt_lidar_perception", "lidar_perception_node"],
@@ -931,15 +931,11 @@ class Session:
             env["MPLBACKEND"] = "Agg"
         if ident == "stereo" and ident not in self.local:
             model = self.camera_model_path
-            setup = PERCEPTION_WORKSPACE / "perception-env.sh"
-            args = ["bash", "-c", 'source "$1" && shift && exec "$@"', "zed-setup", str(setup),
-                    "/usr/bin/python3", "-m", "asurt_gazebo.zed_detection", self.camera["backend"], model,
+            args = ["/usr/bin/python3", "-m", "asurt_gazebo.zed_detection", self.camera["backend"], model,
                     str(self.camera["confidence"]), "--ros-args", "-p", "use_sim_time:=true"]
             env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(Path(__file__).resolve().parents[1]),
                 str(PERCEPTION / "Dependencies/onnxruntime"), env.get("PYTHONPATH")]))
             env["ASURT_INFERENCE_BACKEND"] = "cpu"
-        if module.using_asurt:
-            args = [str(ASURT / "bin/asurt"), "exec", *args]
         if ident == "team_mpc":
             # The shared launcher reads tuning state under XDG_CONFIG_HOME/asurt.
             env["XDG_CONFIG_HOME"] = str(self.config / "mpc")
@@ -978,6 +974,7 @@ class Session:
     def tool(self, tool, view="Perception"):
         if tool not in {"mpc", "trackdraw", "bags"}:
             self.require_running()
+        cwd = None
         keys = {"topics": ["ros2", "topic", "list", "-t"]}
         if tool == "rviz":
             from .rviz_presets import write_preset
@@ -992,7 +989,7 @@ class Session:
             keys["rviz"] = ["rviz2", "-d", str(runtime_config), "--ros-args", "-p", "use_sim_time:=true"]
             self.rviz_view = view
         if tool == "mpc":
-            args = [str(ASURT / "bin/asurt"), "exec", "/usr/bin/python3",
+            args = ["/usr/bin/python3",
                     str(STOCK / "RViz/mpc_tuning_panel.py")]
             env = dict(self.env, XDG_CONFIG_HOME=str(self.config / "mpc"))
         elif tool == "bags":
@@ -1002,11 +999,12 @@ class Session:
             env = dict(self.env, PYTHONPATH=os.pathsep.join(filter(None, [
                 str(Path(__file__).resolve().parents[1]), self.env.get("PYTHONPATH")])))
         elif tool == "trackdraw":
-            args = [str(ASURT / "bin/asurt"), "trackdraw"]
+            cwd = STOCK / "Trackdraw/fs-trackdraw"
+            args = ["/usr/bin/python3", str(cwd / "src/main.py")]
             env = self.env
         else:
             args, env = keys[tool], self.env
         if tool in self.processes and self.processes[tool].poll() is None:
             return f"{tool} is already open"
-        self.processes[tool] = self.process(tool, args, env=env)
+        self.processes[tool] = self.process(tool, args, cwd=cwd, env=env)
         return f"Opened RViz {view} preset." if tool == "rviz" else f"Opened {tool}"

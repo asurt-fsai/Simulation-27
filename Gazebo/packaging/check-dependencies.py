@@ -6,7 +6,6 @@ import shutil
 import subprocess
 import sys
 
-# The stock ASURT launcher resets PYTHONPATH for its ROS overlays.
 here = Path(__file__).resolve().parent
 for tools in (here / "Gazebo/fsai_sim_tools", here.parent / "fsai_sim_tools"):
     if tools.is_dir():
@@ -76,8 +75,13 @@ def gazebo():
         check(name, shutil.which(name) is not None)
     imports("tkinter", "PIL.ImageTk", "cv2", "numpy", "psutil", "yaml", "rclpy", "rosbag2_py",
             "gz.math7", "gz.msgs10.image_pb2", "gz.transport13", "asurt_gazebo.manager")
-    from rclpy.type_support import check_for_type_support
-    from rosidl_runtime_py.utilities import get_message
+    try:
+        from rclpy.type_support import check_for_type_support
+        from rosidl_runtime_py.utilities import get_message
+    except (ImportError, OSError) as error:
+        print(error)
+        check("ROS message type support", False)
+        return
     for name in ("ackermann_msgs/msg/AckermannDriveStamped", "asurt_msgs/msg/LandmarkArray",
                  "nav_msgs/msg/Odometry", "rosgraph_msgs/msg/Clock", "sensor_msgs/msg/PointCloud2"):
         try:
@@ -90,7 +94,7 @@ def gazebo():
     plugins = Path(os.environ["ASURT_GZ_PLUGIN_DIR"])
     for name in ("asurt-gazebo-drive", "asurt-gazebo-ultra-puck", "weather-controller-system"):
         libraries(plugins / f"lib{name}.so")
-    car = Path(os.environ["ASURT_GAZEBO_CARLA_MESHES"])
+    car = Path(os.environ["ASURT_GAZEBO_VEHICLE_MESHES"])
     for name in ("chassis.obj", "front_left.obj", "front_right.obj", "rear_left.obj", "rear_right.obj",
                  "fsai.mtl", "asurt_paint.png", "arl_paint.png", "white_paint.png"):
         check(f"FSAI asset {name}", (car / name).is_file())
@@ -111,16 +115,19 @@ def gazebo():
         imports(ransac.argv[2])
         check("Skidpad RANSAC parameters", Path(ransac.argv[-1]).is_file())
     command("ROS 2 bag CLI", "ros2", "bag", "--help")
-    if errors:
-        return
-    command("ASURT autonomy environment and module links", str(ASURT / "bin/asurt"), "exec",
-            sys.executable, __file__, "--modules", report=True)
+    autonomy()
 
 
 def autonomy():
-    from rclpy.type_support import check_for_type_support
-    from zed_msgs.msg import ObjectsStamped
-    check_for_type_support(ObjectsStamped)
+    try:
+        from rclpy.type_support import check_for_type_support
+        from zed_msgs.msg import ObjectsStamped
+        check_for_type_support(ObjectsStamped)
+    except (ImportError, OSError, AttributeError) as error:
+        print(error)
+        check("zed_msgs/msg/ObjectsStamped", False)
+    else:
+        check("zed_msgs/msg/ObjectsStamped", True)
     imports("asurt_zed2i_sim.detection", "perception_zed_pkg.conversion_node", "scipy.spatial", "PyQt5.QtSvg",
             "onnxruntime", "sympy", "shapely")
     planning = ASURT / "Simulation/Systems/PathPlanning"
@@ -165,9 +172,11 @@ def autonomy():
 
 
 if __name__ == "__main__":
-    if "--modules" in sys.argv:
-        autonomy()
-    else:
-        gazebo()
+    gazebo()
+    if "--check-display" in sys.argv:
+        command("Tk desktop display", sys.executable, "-c",
+                "import tkinter; root = tkinter.Tk(); root.withdraw(); root.update(); root.destroy()")
+        command("Qt desktop display", sys.executable, "-c",
+                "from PyQt5.QtWidgets import QApplication; app = QApplication([]); app.processEvents()")
     if errors:
         raise SystemExit(f"Dependency verification failed ({len(errors)} checks).")

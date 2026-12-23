@@ -6,20 +6,26 @@ MPC settings, and run logs.
 
 ## Install and update
 
-Run `bash Install-ASURT-Gazebo.sh` from the Gazebo checkout or download the
-installer and archive from a `gazebo-v…` or `gazebo-testing-…` release in Simulation-27. The release
-installer downloads the archive itself when it is not beside the script.
+Download the installer from a `gazebo-v…` or `gazebo-testing-…` release in
+Simulation-27. Both installers download and verify the matching Gazebo archive.
 
-The installer runs natively on Ubuntu 22.04 x86-64. Other Linux distributions
-use an Ubuntu 22.04 Distrobox with Podman or Docker and the host display
-connection. `--container` also selects Distrobox on Ubuntu 22.04.
-The default installation lives under `~/.local/share/asurt-gazebo/`. The
-installer downloads and verifies the module stack specified by the release's
-`packaging/module-stack.json`. Gazebo owns that copy and installs the Skidpad
-RANSAC planner and competition CSV/JSON courses with the application.
-The installer checks the Gazebo plugins, ROS interfaces, module executables,
-shared libraries, planner configs and both ZED ONNX models before activation.
-It adds ASURT Gazebo System Manager to the desktop and application menu.
+- **Ubuntu x86-64.** Run `bash Install-ASURT-Gazebo.sh`. Ubuntu 22.04 uses the
+  native ROS 2 Humble and Gazebo Harmonic packages. Ubuntu 24.04 and 26.04
+  run the same Jammy runtime in Distrobox with Podman or Docker. `--container`
+  also selects Distrobox on 22.04.
+- **Windows x64.** Run `powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-ASURT-Gazebo.ps1`
+  from Windows. The installer checks WSL 2 and WSLg, sets up Ubuntu 22.04
+  when needed, and installs Gazebo inside that distro. Complete Ubuntu's
+  first-run account setup when prompted. Use `-Distribution` to select an
+  existing Ubuntu 22.04 distro and `-CheckOnly` to rerun the prerequisite checks.
+
+Gazebo owns the vehicle assets and shared ROS modules in its release archive.
+It installs and runs without a CARLA installation, download, client, or bridge.
+The default installation is `~/.local/share/asurt-gazebo/`. The installer checks
+Gazebo plugins, ROS interfaces, shared libraries, executable modules, planner
+configuration and both ZED models before activating the build. The Windows
+installer also tests Tk and Qt through WSLg. Desktop and menu shortcuts open the
+Gazebo System Manager.
 
 ```bash
 ~/.local/share/asurt-gazebo/bin/asurt-gazebo --check
@@ -49,9 +55,9 @@ On Ubuntu 22.04, install Gazebo Harmonic, ROS 2 Humble, the Gazebo Python
 bindings (`python3-gz-transport13`, `python3-gz-msgs10`), the Gazebo Sim 8
 development package (`libgz-sim8-dev`), Tk (`python3-tk`), Pillow with Tk support
 (`python3-pil.imagetk`), NumPy (`python3-numpy`), OpenCV (`python3-opencv`) and
-psutil (`python3-psutil`). The ASURT installation supplies the `asurt_msgs`
-underlay, ZED detectors and models, legacy converter, LiDAR cone detection,
-external planners, Trackdraw, and bundled MPC. Install the ROS Humble
+psutil (`python3-psutil`). The Gazebo bundle supplies the `asurt_msgs` underlay,
+ZED detectors and models, legacy converter, LiDAR cone detection, external
+planners, Trackdraw, and bundled MPC. Install the ROS Humble
 `ackermann_msgs`, `rviz2`, and `rosbag2` packages for their corresponding tools.
 
 From the `Gazebo` directory:
@@ -67,8 +73,10 @@ ros2 run fsai_sim_tools system-manager --domain 87
 building. For an out-of-tree plugin build, export `ASURT_GZ_PLUGIN_DIR` to the
 directory containing `libasurt-gazebo-drive.so` and
 `libweather-controller-system.so` along with `libasurt-gazebo-ultra-puck.so`.
-For source development, set `ASURT_RELEASE` to the stack you want to test
-against and `ASURT_GAZEBO_CARLA_MESHES` to the exported vehicle visuals.
+For source development, set `ASURT_GAZEBO_MODULE_ROOT` to the extracted
+`modules` directory and `ASURT_GAZEBO_VEHICLE_MESHES` to the bundled vehicle
+visuals. `packaging/stage-ros-modules.py` refreshes the module archive from an
+ASURT module export with an explicit allowlist.
 
 ## Operate
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-release_tag='gazebo-v0.1.7'
+release_tag='gazebo-v0.1.9'
 release_tag=${ASURT_GAZEBO_INSTALL_TAG:-$release_tag}
 [[ $release_tag =~ ^gazebo-(v[0-9]+[.][0-9]+[.][0-9]+|testing-[0-9]+)$ ]] || exit 2
 release_url="https://github.com/asurt-fsai/Simulation-27/releases/download/$release_tag"
@@ -33,8 +33,9 @@ while (($#)); do
             cat <<'HELP'
 Usage: bash Install-ASURT-Gazebo.sh [options]
 
-Ubuntu 22.04 installs natively. Other Linux distributions use a Jammy Distrobox.
-The bundled autonomy stack is installed from the pinned ASURT release if needed.
+Ubuntu 22.04 installs natively. Ubuntu 24.04 through 26.04 and other
+supported Linux hosts run the Jammy runtime in Distrobox.
+The Gazebo archive includes its ROS modules and vehicle assets.
 
   --container            Use Distrobox on Ubuntu 22.04 as well
   --prefix PATH          Installation directory
@@ -52,17 +53,26 @@ done
 [[ $(id -u) != 0 ]] || die 'Run the installer as your desktop user.'
 [[ $jobs =~ ^[1-9][0-9]*$ ]] || die '--jobs must be a positive integer.'
 [[ -z $extra_env || $skip_dependencies == true ]] || die '--runtime-env requires --skip-dependencies.'
+for utility in realpath mktemp tar sha256sum; do
+    command -v "$utility" >/dev/null || die "Missing host utility: $utility"
+done
 prefix=$(realpath -m -- "$prefix")
 if [[ -n $extra_env ]]; then extra_env=$(realpath -e -- "$extra_env"); fi
+source /etc/os-release
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/asurt-gazebo-install.XXXXXXXX")
 shared_source=
 trap 'rm -rf -- "$scratch"; if [[ -n "$shared_source" ]]; then rm -rf -- "$shared_source"; fi' EXIT
 if [[ ! -r "$source_root/packaging/asurt-gazebo-runtime" ]]; then
     [[ $bundle_hash =~ ^[a-f0-9]{64}$ ]] || die 'Use this script from the Gazebo checkout or from the published release.'
-    command -v curl >/dev/null || die 'Install curl to download the Gazebo release.'
     archive="$source_root/$bundle_name"
     if [[ ! -f "$archive" ]]; then
+        if ! command -v curl >/dev/null && [[ $skip_dependencies == false ]] &&
+            command -v apt-get >/dev/null && command -v sudo >/dev/null; then
+            sudo apt-get update
+            sudo apt-get --no-remove install -y ca-certificates curl
+        fi
+        command -v curl >/dev/null || die 'Install curl to download the Gazebo release.'
         archive="$scratch/$bundle_name"
         curl -fLS --retry 3 "$release_url/$bundle_name" -o "$archive"
     fi
@@ -81,7 +91,6 @@ copy_source() {
         tar --no-same-owner -xf - -C "$destination"
 }
 
-source /etc/os-release
 use_container=false
 if [[ $inside == false && ( $force_container == true || $ID != ubuntu || $VERSION_ID != 22.04 ) ]]; then
     use_container=true
@@ -148,6 +157,7 @@ install_launcher() {
 install_container_tools() {
     local -a packages=()
     if ! command -v podman >/dev/null && ! command -v docker >/dev/null; then packages+=(podman); fi
+    if ! command -v curl >/dev/null; then packages+=(curl); fi
     if ! command -v python3 >/dev/null; then
         if command -v pacman >/dev/null; then packages+=(python); else packages+=(python3); fi
     fi
@@ -180,12 +190,19 @@ install_container_tools() {
 
 if [[ $use_container == true ]]; then
     install_container_tools
-    if command -v podman >/dev/null; then engine=podman; else engine=docker; fi
+    if command -v podman >/dev/null && podman info >/dev/null 2>&1; then
+        engine=podman
+    elif command -v docker >/dev/null && docker info >/dev/null 2>&1; then
+        engine=docker
+    else
+        die 'Podman or Docker must be usable by the current user. Run podman info or docker info to see the engine error.'
+    fi
     export DBX_CONTAINER_MANAGER=$engine
     exists=false
     if [[ $engine == podman ]]; then
         if podman container exists "$container"; then exists=true; fi
-    elif docker container inspect "$container" >/dev/null 2>&1; then exists=true
+    else
+        if docker container inspect "$container" >/dev/null 2>&1; then exists=true; fi
     fi
     if [[ $exists == false ]]; then
         gpu=()
@@ -194,7 +211,7 @@ if [[ $use_container == true ]]; then
     fi
     shared_source=$(mktemp -d "$HOME/.asurt-gazebo-stage.XXXXXXXX")
     copy_source "$shared_source"
-    inner=(--inside-distrobox --prefix "$prefix" --jobs "$jobs")
+    inner=(--inside-distrobox --no-shortcuts --prefix "$prefix" --jobs "$jobs")
     if [[ $skip_dependencies == true ]]; then inner+=(--skip-dependencies); fi
     if [[ -n $extra_env ]]; then inner+=(--runtime-env "$extra_env"); fi
     distrobox-enter --name "$container" --no-tty --no-workdir -- env ASURT_GAZEBO_INSTALL_TAG="$release_tag" bash "$shared_source/Install-ASURT-Gazebo.sh" "${inner[@]}"
@@ -241,13 +258,20 @@ PY
     fi
     sudo apt-get update
     sudo apt-get --no-remove install -y "${packages[@]}"
+    for package in "${packages[@]}"; do
+        [[ $(dpkg-query -W -f='${db:Status-Status}' "$package") == installed ]] ||
+            die "Package setup did not finish: $package"
+    done
 }
 if [[ $skip_dependencies == false ]]; then install_jammy_packages; fi
+for utility in cmake flock python3 x86_64-linux-gnu-g++; do
+    command -v "$utility" >/dev/null || die "Missing Ubuntu 22.04 build dependency: $utility"
+done
+[[ -r /opt/ros/humble/setup.bash ]] || die 'ROS 2 Humble setup is missing in the Ubuntu 22.04 runtime.'
 
 mkdir -p "$prefix/releases" "$prefix/bin"
 exec 9>"$prefix/.install.lock"
 flock 9
-asurt_release=$(python3 "$source_root/packaging/install-stack.py" "$prefix/modules")
 mkdir -p "$prefix/workspace"
 
 generation=$(mktemp -d "$prefix/releases/$release_tag.XXXXXXXX")
@@ -259,12 +283,13 @@ mkdir "$generation/car"
     cd -- "$generation/Gazebo"
     sha256sum --check --status packaging/fsai-white-livery.sha256
     tar --no-same-owner -xzf packaging/fsai-white-livery.tar.gz -C "$generation/car"
+    sha256sum --check --status packaging/gazebo-ros-modules.sha256
+    tar --no-same-owner -xzf packaging/gazebo-ros-modules.tar.gz -C "$generation"
 )
-rm -- "$generation/Gazebo/packaging/fsai-white-livery.tar.gz"
+rm -- "$generation/Gazebo/packaging/"{fsai-white-livery,gazebo-ros-modules}.tar.gz
 install -m 755 "$source_root/packaging/asurt-gazebo-runtime" "$generation/asurt-gazebo-runtime"
 install -m 644 "$source_root/packaging/check-dependencies.py" "$generation/check-dependencies.py"
 {
-    printf 'gazebo_stack=%q\n' "${asurt_release#"$prefix/"}"
     printf 'gazebo_extra_env=%q\n' "$extra_env"
 } >"$generation/runtime.conf"
 

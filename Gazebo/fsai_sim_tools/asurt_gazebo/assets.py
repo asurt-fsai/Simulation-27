@@ -293,12 +293,12 @@ def depth_camera(parent, topic, pose, fov, rate=15):
 
 
 def prepare_vehicle(profile, directory, meshes=None, driving=False):
-    converted = Path(os.environ.get("ASURT_GAZEBO_CARLA_MESHES", CARS))
+    converted = Path(os.environ.get("ASURT_GAZEBO_VEHICLE_MESHES", CARS))
     names = ("chassis", "front_left", "front_right", "rear_left", "rear_right")
     original_ready = meshes is not None and all((meshes / f"{name}.obj").is_file() for name in names)
     converted_ready = all((converted / f"{name}.obj").is_file() for name in names)
     if driving and not (original_ready or converted_ready):
-        raise RuntimeError(f"FSAI visual meshes are missing. Install the original OBJ bundle or the CARLA export at {converted}.")
+        raise RuntimeError(f"FSAI visual meshes are missing. Install the bundled OBJ assets at {converted}.")
     tree = ET.parse(CARS / f"{profile}.urdf")
     root = tree.getroot()
     for link in root.findall("link"):
