@@ -57,6 +57,7 @@ jobs:
       - name: Install the archive and verify bundled dependencies
         run: |
           set -euo pipefail
+          printf '%s\n' 'APT::Install-Recommends "false";' | sudo tee /etc/apt/apt.conf.d/99-asurt-gazebo-ci >/dev/null
           export ASURT_GAZEBO_CONFIG="$RUNNER_TEMP/local-settings"
           mkdir "$ASURT_GAZEBO_CONFIG"
           printf '%s\n' '{"local_planner":{"label":"Local planner","group":"Planning","topic":"/path","argv":["/bin/true"]}}' > "$ASURT_GAZEBO_CONFIG/module-sources.json"
@@ -74,7 +75,8 @@ jobs:
           export LIBGL_ALWAYS_SOFTWARE=1
           xvfb-run -a "$launcher" --exec python3 Gazebo/fsai_sim_tests/startup_updates.py
           xvfb-run -a "$launcher" --exec python3 Gazebo/fsai_sim_tests/camera_switching.py --domain 216
-          xvfb-run -a "$launcher" --exec python3 Gazebo/fsai_sim_tests/keyboard_controls.py --domain 217
+          # Leave CPU time for Gazebo physics and Tk on the software-rendered runner.
+          LP_NUM_THREADS=2 xvfb-run -a "$launcher" --exec python3 Gazebo/fsai_sim_tests/keyboard_controls.py --domain 217
           "$launcher" --exec python3 Gazebo/fsai_sim_tests/manager_smoke.py \
             "$RUNNER_TEMP/asurt-gazebo/current/Gazebo/fsai_worlds/competition/skidpad_2027_cones.json" --domain 218
           "$launcher" --exec python3 Gazebo/fsai_sim_tests/handling.py --domain 219
