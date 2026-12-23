@@ -110,6 +110,7 @@ def main():
         track = load_cones(args.track)
         session.spawn_track(track, Placement(55, 12, mirror_y=True))
         session.place_car()
+        assert session.bridge.gate == start_gate(session.course)
         assert len(session.transport.models() & session.owned_cones) == len(track)
         for name in ("fake_map", "skidpad_ransac", "team_mpc", "inertial"):
             session.toggle(name)

@@ -513,7 +513,7 @@ class Session:
         return f"Spawned {len(placed)} cones"
 
     def course_gate(self):
-        if not self.course_is_circuit:
+        if not self.course:
             return self.authored_gate
         try:
             return start_gate(self.course)
