@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 set -eo pipefail
 tools=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-release="${ASURT_RELEASE:-$HOME/.local/share/asurt/current}"
-if [[ ! -r /opt/ros/humble/setup.bash ]]; then
-    echo "ROS 2 Humble is required." >&2
-    exit 1
-fi
-source /opt/ros/humble/setup.bash
-messages="$release/Simulation/Systems/Common/ROSUnderlays/fs-system-26-test-build/install/local_setup.bash"
-if [[ -r "$messages" ]]; then
-    source "$messages"
+if [[ -z "${ASURT_GAZEBO_LAUNCHER:-}" ]]; then
+    if [[ ! -r /opt/ros/humble/setup.bash ]]; then
+        echo "ROS 2 Humble is required." >&2
+        exit 1
+    fi
+    source /opt/ros/humble/setup.bash
+    if [[ -n "${ASURT_GAZEBO_MODULE_ROOT:-}" ]]; then
+        messages="$ASURT_GAZEBO_MODULE_ROOT/Simulation/Systems/Common/ROSUnderlays/fs-system-26-test-build/install/local_setup.bash"
+        source "$messages"
+    fi
 fi
 install_dir="${ASURT_GZ_PLUGIN_DIR:-}"
 if [[ -z "$install_dir" ]]; then

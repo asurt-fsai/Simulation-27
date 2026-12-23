@@ -10,6 +10,9 @@ def main():
     assert not (root / "bin/asurt").exists()
     assert not (root / "client").exists()
     assert importlib.util.find_spec("carla") is None
+    for launcher in ("asurt-gazebo-runtime", "Gazebo/fsai_sim_tools/system-manager"):
+        script = (root.parent / launcher).read_text()
+        assert "ASURT_RELEASE" not in script and ".local/share/asurt/current" not in script, launcher
     for name in ("asurt_msgs", "asurt_zed2i_sim", "asurt_classical_planning", "onnxruntime"):
         spec = importlib.util.find_spec(name)
         assert spec is not None, name
